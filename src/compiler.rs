@@ -6,7 +6,7 @@ pub struct Compiler {
     pub program: Vec<u8>,
     next_register: u8,
     symbols: HashMap<String, u8>,
-    constant_pool: Vec<i64>,
+    pub constant_pool: Vec<i64>,
 }
 
 impl Compiler {
@@ -36,6 +36,31 @@ impl Compiler {
         log::debug!("symbols: {:?}", self.symbols);
         log::debug!("bytes: {:?}", self.program);
         log::debug!("constant_pool: {:?}", self.constant_pool);
+
+        (
+            self.program.clone(),
+            self.constant_pool.clone(),
+            last_expr_reg,
+        )
+    }
+
+    pub fn compile_repl_statements(
+        &mut self,
+        program: &Program,
+    ) -> (Vec<u8>, Vec<i64>, Option<u8>) {
+        if self.program.last() == Some(&(Opcode::HLT as u8)) {
+            self.program.pop();
+        }
+
+        let mut last_expr_reg = None;
+
+        for stmt in &program.statements {
+            if let Some(reg) = self.compile_statement(stmt) {
+                last_expr_reg = Some(reg);
+            }
+        }
+
+        self.program.push(Opcode::HLT as u8);
 
         (
             self.program.clone(),
@@ -107,10 +132,13 @@ impl Compiler {
             return Some(reg);
         }
 
-        if let Some(_ret) = stmt.as_any().downcast_ref::<ReturnStatement>() {
-            // No call/return support in the current VM; ignore or HLT
-            self.program.push(Opcode::HLT as u8);
-            return None;
+        if let Some(ret) = stmt.as_any().downcast_ref::<ReturnStatement>() {
+            // R0 is the function return register.
+            self.compile_expression_dest(&ret.return_value, Some(0));
+
+            self.program.push(Opcode::RET as u8);
+
+            return Some(0);
         }
 
         if let Some(_block) = stmt.as_any().downcast_ref::<BlockStatement>() {
@@ -444,7 +472,107 @@ impl Compiler {
             return dest;
         }
 
-        // CallExpression, IfExpression, FunctionLiteral and others are not implemented yet.
+        if let Some(func_lit) = expr.as_any().downcast_ref::<FunctionLiteral>() {
+            // Reserve a constant for the address immediately after the function.
+            let after_func_const_idx = self.reserve_constant();
+
+            // Register used by JMP to hold the address after the function.
+            let jump_after_func_reg = self.alloc_register();
+
+            // Skip over the function body when executing the main program.
+            self.program.push(Opcode::LOAD as u8);
+            self.program.push(jump_after_func_reg);
+            self.program
+                .push(((after_func_const_idx >> 8) & 0xFF) as u8);
+            self.program.push((after_func_const_idx & 0xFF) as u8);
+
+            self.program.push(Opcode::JMP as u8);
+            self.program.push(jump_after_func_reg);
+
+            // Everything from here until RET is the function.
+            let func_address = self.program.len();
+
+            // Function parameters live in the new call frame.
+            // For now: argument 0 -> R0, argument 1 -> R1, etc.
+            let saved_symbols = self.symbols.clone();
+
+            for (i, param) in func_lit.parameters.iter().enumerate() {
+                self.symbols.insert(param.value.clone(), (i + 1) as u8);
+            }
+
+            // Compile function body.
+            for stmt in &func_lit.body.statements {
+                self.compile_statement(stmt);
+            }
+
+            self.program.push(Opcode::RET as u8);
+
+            // Function compilation is finished. Everything after this is normal
+            // main-program code again.
+            let after_func = self.program.len();
+
+            // Patch the jump target.
+            self.constant_pool[after_func_const_idx] = after_func as i64;
+
+            // Restore the surrounding symbol scope.
+            self.symbols = saved_symbols;
+
+            // Store the function's address as its value.
+            let func_idx = self.intern_constant(func_address as i64);
+
+            let reg = if let Some(d) = into {
+                d
+            } else {
+                self.alloc_register()
+            };
+
+            self.program.push(Opcode::LOAD as u8);
+            self.program.push(reg);
+            self.program.push(((func_idx >> 8) & 0xFF) as u8);
+            self.program.push((func_idx & 0xFF) as u8);
+
+            return reg;
+        }
+
+        if let Some(call_expr) = expr.as_any().downcast_ref::<CallExpression>() {
+            // Compile the function expression.
+            let func_reg = self.compile_expression_dest(&call_expr.function, None);
+
+            // Compile arguments and remember their registers.
+            let mut arg_regs = Vec::new();
+
+            for arg in &call_expr.arguments {
+                let arg_reg = self.compile_expression_dest(arg, None);
+                arg_regs.push(arg_reg);
+            }
+
+            // Allocate a register for the result.
+            let return_reg = if let Some(dest) = into {
+                dest
+            } else {
+                self.alloc_register()
+            };
+
+            // CALL
+            // [opcode]
+            // [function register]
+            // [argument count]
+            // [argument registers...]
+            // [return register]
+            self.program.push(Opcode::CALL as u8);
+            self.program.push(func_reg);
+            self.program.push(arg_regs.len() as u8);
+
+            for arg_reg in arg_regs {
+                self.program.push(arg_reg);
+            }
+
+            self.program.push(return_reg);
+
+            return return_reg;
+        }
+
+        // CallExpression, FunctionLiteral and others are not implemented yet.
         // Fallback: allocate a register with 0.
         let reg = self.alloc_register();
         self.program.push(Opcode::LOAD as u8);
@@ -1089,5 +1217,84 @@ mod tests {
 
         let reg = compiler.get_symbol("x").expect("symbol x should exist");
         assert_eq!(vm.frames[0].registers[reg as usize], 20);
+    }
+
+    #[test]
+    fn test_compile_function_return() {
+        let input = "let add = fn(a, b) { return a + b; };";
+
+        let lexer = crate::lexer::Lexer::new(input.to_string());
+        let mut parser = crate::parser::Parser::new(lexer);
+        let program = parser.parse_program();
+        crate::parser::check_parser_errors(&parser);
+
+        let mut compiler = Compiler::new();
+        let (bytes, _pool, _last) = compiler.compile_statements(&program);
+
+        let add_reg = compiler.get_symbol("add").expect("symbol add should exist");
+
+        let func_address = {
+            let mut vm = crate::vm::VM::new(bytes.clone(), _pool);
+            vm.run();
+
+            vm.frames[0].registers[add_reg as usize] as usize
+        };
+
+        assert_eq!(
+            bytes[func_address],
+            Opcode::ADD as u8,
+            "function should start with ADD"
+        );
+
+        assert_eq!(bytes[func_address + 1], 1, "first operand should be R1");
+
+        assert_eq!(bytes[func_address + 2], 2, "second operand should be R2");
+
+        assert_eq!(
+            bytes[func_address + 3],
+            0,
+            "return value should be written to R0"
+        );
+
+        assert_eq!(
+            bytes[func_address + 3],
+            0,
+            "return value should be written to R0"
+        );
+
+        assert_eq!(
+            bytes[func_address + 4],
+            Opcode::RET as u8,
+            "function should end with RET"
+        );
+    }
+
+    #[test]
+    fn test_compile_function_call() {
+        let input = r#"
+        let add = fn(a, b) {
+            return a + b;
+        };
+
+        add(10, 20);
+    "#;
+
+        let lexer = crate::lexer::Lexer::new(input.to_string());
+        let mut parser = crate::parser::Parser::new(lexer);
+        let program = parser.parse_program();
+        crate::parser::check_parser_errors(&parser);
+
+        let mut compiler = Compiler::new();
+        let (bytes, pool, result_reg) = compiler.compile_statements(&program);
+
+        let result_reg = result_reg.expect("call should produce a result register");
+
+        let mut vm = crate::vm::VM::new(bytes, pool);
+        vm.run();
+
+        assert_eq!(
+            vm.frames[0].registers[result_reg as usize], 30,
+            "add(10, 20) should return 30"
+        );
     }
 }

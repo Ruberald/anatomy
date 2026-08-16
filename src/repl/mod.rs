@@ -1,5 +1,5 @@
-use rustyline::error::ReadlineError;
 use rustyline::DefaultEditor;
+use rustyline::error::ReadlineError;
 
 use crate::ast::Node;
 use crate::compiler::Compiler;
@@ -120,21 +120,28 @@ impl REPL {
                             }
 
                             ReplMode::Normal => {
-                                let mut lexer = Lexer::new(trim_buffer.to_string());
+                                let lexer = Lexer::new(trim_buffer.to_string());
 
                                 log::debug!("Parsed tree:");
                                 let mut parser = crate::parser::Parser::new(lexer);
                                 let program = parser.parse_program();
+
                                 log::debug!("{}", program.string());
                                 check_parser_errors(&parser);
 
-                                // Compile program into VM bytecode and run it
+                                // Compile this REPL input into the persistent compiler program.
                                 let (bytes, pool, last_expr_reg) =
-                                    self.compiler.compile_statements(&program);
-                                // Replace VM program with compiled bytes and run
+                                    self.compiler.compile_repl_statements(&program);
+
+                                // The compiler's bytecode contains the complete REPL program,
+                                // including previously entered statements.
                                 self.vm.program = bytes;
                                 self.vm.constant_pool = pool;
+
+                                // Function addresses are absolute bytecode addresses, so execution
+                                // must begin at the start of the complete program.
                                 self.vm.frames.last_mut().unwrap().pc = 0;
+
                                 self.vm.run();
 
                                 log::debug!(
@@ -145,7 +152,6 @@ impl REPL {
                                 if let Some(r) = last_expr_reg {
                                     println!("=> {}", self.vm.frames[0].registers[r as usize]);
                                 } else {
-                                    // italics: no value to print (e.g., statement)
                                     println!("\x1b[3m=> no value\x1b[0m");
                                 }
                             }
