@@ -226,6 +226,15 @@ impl VM {
 
             Opcode::CALL => {
                 let reg_idx = self.next_8_bits() as usize;
+                let arg_count = self.next_8_bits() as usize;
+
+                let mut arg_registers = Vec::with_capacity(arg_count);
+
+                for _ in 0..arg_count {
+                    let arg_reg = self.next_8_bits() as usize;
+                    arg_registers.push(arg_reg);
+                }
+
                 let return_register = self.next_8_bits() as usize;
 
                 let frame = self.frames.last_mut().unwrap();
@@ -233,9 +242,16 @@ impl VM {
                 let target = frame.registers[reg_idx] as usize;
                 let return_pc = frame.pc;
 
+                let mut registers = [0; 32];
+
+                // first register (R0) is reserved for the return value
+                for (i, &arg_reg) in arg_registers.iter().enumerate() {
+                    registers[i + 1] = frame.registers[arg_reg];
+                }
+
                 let new_frame = CallFrame {
                     pc: target,
-                    registers: [0; 32],
+                    registers,
                     return_pc: Some(return_pc),
                     return_register: Some(return_register),
                 };
@@ -321,11 +337,12 @@ mod tests {
         let mut vm = VM::new(vec![], vec![]);
 
         // R1 contains the function address.
-        vm.frames[0].registers[1] = 4;
+        vm.frames[0].registers[1] = 5;
 
         vm.program = vec![
             Opcode::CALL as u8,
             1, // target register
+            0, // number of arguments
             2, // caller destination register
             Opcode::HLT as u8,
             Opcode::RET as u8,
@@ -349,11 +366,12 @@ mod tests {
         let mut vm = VM::new(vec![], vec![]);
 
         // R1 contains the function address.
-        vm.frames[0].registers[1] = 4;
+        vm.frames[0].registers[1] = 5;
 
         vm.program = vec![
             Opcode::CALL as u8,
             1, // target register
+            0, // number of arguments
             2, // caller destination register
             Opcode::HLT as u8,
             Opcode::RET as u8,
@@ -375,7 +393,7 @@ mod tests {
         let mut vm = VM::new(vec![], vec![]);
 
         // Main's R1 contains the address of the first function.
-        vm.frames[0].registers[1] = 4;
+        vm.frames[0].registers[1] = 5;
 
         vm.program = vec![
             // ----------------
@@ -385,24 +403,26 @@ mod tests {
             // 0: CALL R1, R3
             Opcode::CALL as u8,
             1, // target register
+            0, // number of arguments
             3, // return destination register
-            // 3: HLT
+            // 4: HLT
             Opcode::HLT as u8,
             // ----------------
             // First function
             // ----------------
 
-            // 4: CALL R1, R4
+            // 5: CALL R1, R4
             Opcode::CALL as u8,
             1, // target register
+            0, // number of arguments
             4, // return destination register
-            // 7: RET
+            // 9: RET
             Opcode::RET as u8,
             // ----------------
             // Second function
             // ----------------
 
-            // 8: RET
+            // 10: RET
             Opcode::RET as u8,
         ];
 
@@ -413,7 +433,7 @@ mod tests {
         assert_eq!(vm.frames.len(), 2);
 
         // The first function knows where the second function is.
-        vm.frames[1].registers[1] = 8;
+        vm.frames[1].registers[1] = 10;
 
         // Second CALL:
         // first function -> second function
@@ -445,5 +465,99 @@ mod tests {
 
         // The result should now be in R3 of main.
         assert_eq!(vm.frames[0].registers[3], 42);
+    }
+
+    #[test]
+    fn test_call_frame_passes_arguments() {
+        let mut vm = VM::new(vec![], vec![]);
+
+        // Main:
+        // R1 = first argument
+        // R2 = second argument
+        // R3 = function address
+        vm.frames[0].registers[1] = 10;
+        vm.frames[0].registers[2] = 20;
+        vm.frames[0].registers[3] = 7;
+
+        vm.program = vec![
+            // 0:
+            // CALL R3, 2, R1, R2, R4
+            Opcode::CALL as u8,
+            3, // function register
+            2, // argument count
+            1, // argument 1
+            2, // argument 2
+            4, // return register
+            // 6:
+            Opcode::HLT as u8,
+            // 7:
+            // function body
+            Opcode::RET as u8,
+        ];
+
+        vm.run_once();
+
+        assert_eq!(vm.frames.len(), 2);
+
+        // Arguments should have been copied into
+        // R1 and R2 of the new frame.
+        assert_eq!(vm.frames[1].registers[1], 10);
+        assert_eq!(vm.frames[1].registers[2], 20);
+    }
+
+    #[test]
+    fn test_call_frame_passes_arguments_and_returns_value() {
+        let mut vm = VM::new(vec![], vec![]);
+
+        // Main:
+        // R1 = 10
+        // R2 = 20
+        // R3 = address of function
+        vm.frames[0].registers[1] = 10;
+        vm.frames[0].registers[2] = 20;
+        vm.frames[0].registers[3] = 7;
+
+        vm.program = vec![
+            // 0:
+            // CALL R3, 2, R1, R2, R4
+            Opcode::CALL as u8,
+            3, // function register
+            2, // argument count
+            1, // argument 1
+            2, // argument 2
+            4, // return register
+            // 6:
+            // HLT
+            Opcode::HLT as u8,
+            // 7:
+            // R0 = R1 + R2
+            Opcode::ADD as u8,
+            1, // R1
+            2, // R2
+            0, // R0
+            // 11:
+            // return R0
+            Opcode::RET as u8,
+        ];
+
+        // Enter the function.
+        vm.run_once();
+
+        assert_eq!(vm.frames.len(), 2);
+
+        // Arguments were transferred correctly.
+        assert_eq!(vm.frames[1].registers[1], 10);
+        assert_eq!(vm.frames[1].registers[2], 20);
+
+        // Execute ADD.
+        vm.run_once();
+
+        assert_eq!(vm.frames[1].registers[0], 30);
+
+        // Execute RET.
+        vm.run_once();
+
+        assert_eq!(vm.frames.len(), 1);
+        assert_eq!(vm.frames[0].registers[4], 30);
     }
 }
