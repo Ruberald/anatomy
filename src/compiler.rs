@@ -525,8 +525,9 @@ mod tests {
         let (bytes, constant_pool) = compile_program(&program);
 
         // Expected byte layout:
-        // LOAD reg0, 0x0001
+        // LOAD R0, constant[0]
         // HLT
+        // constant[0] = 1
         let expected = vec![
             Opcode::LOAD as u8,
             0u8, // register 0

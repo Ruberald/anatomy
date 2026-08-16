@@ -17,6 +17,8 @@ pub enum Opcode {
     LTQ,
     JEQ,
     JNEQ,
+    CALL,
+    RET,
     IGL,
 }
 
@@ -51,6 +53,8 @@ impl From<u8> for Opcode {
             14 => Self::LTQ,
             15 => Self::JEQ,
             16 => Self::JNEQ,
+            17 => Self::CALL,
+            18 => Self::RET,
             _ => Self::IGL,
         }
     }

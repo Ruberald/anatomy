@@ -3,6 +3,8 @@ use crate::instruction::Opcode;
 pub struct CallFrame {
     pub pc: usize,
     pub registers: [i64; 32],
+    pub return_pc: Option<usize>,
+    pub return_register: Option<usize>,
 }
 
 pub struct VM {
@@ -19,6 +21,8 @@ impl VM {
             frames: vec![CallFrame {
                 pc: 0,
                 registers: [0; 32],
+                return_pc: None,
+                return_register: None,
             }],
             program: bytes,
             remainder: 0,
@@ -220,6 +224,39 @@ impl VM {
                 }
             }
 
+            Opcode::CALL => {
+                let reg_idx = self.next_8_bits() as usize;
+                let return_register = self.next_8_bits() as usize;
+
+                let frame = self.frames.last_mut().unwrap();
+
+                let target = frame.registers[reg_idx] as usize;
+                let return_pc = frame.pc;
+
+                let new_frame = CallFrame {
+                    pc: target,
+                    registers: [0; 32],
+                    return_pc: Some(return_pc),
+                    return_register: Some(return_register),
+                };
+
+                self.frames.push(new_frame);
+            }
+
+            Opcode::RET => {
+                let frame = self.frames.pop().unwrap();
+                if let Some(return_pc) = frame.return_pc {
+                    let return_register = frame.return_register.unwrap();
+                    let return_value = frame.registers[0];
+                    let caller_frame = self.frames.last_mut().unwrap();
+                    caller_frame.pc = return_pc;
+                    caller_frame.registers[return_register] = return_value;
+                } else {
+                    // If there's no return_pc, it means we're returning from the main frame, so we can just halt the VM.
+                    return true;
+                }
+            }
+
             Opcode::IGL => {
                 return true;
             }
@@ -277,5 +314,136 @@ mod tests {
         test_vm.frames[0].registers[1] = 20;
         test_vm.run_once();
         assert!(!test_vm.equal_flag);
+    }
+
+    #[test]
+    fn test_call_frame_returns_value_to_caller() {
+        let mut vm = VM::new(vec![], vec![]);
+
+        // R1 contains the function address.
+        vm.frames[0].registers[1] = 4;
+
+        vm.program = vec![
+            Opcode::CALL as u8,
+            1, // target register
+            2, // caller destination register
+            Opcode::HLT as u8,
+            Opcode::RET as u8,
+        ];
+
+        vm.run_once();
+
+        assert_eq!(vm.frames.len(), 2);
+
+        // Simulate the function producing a result.
+        vm.frames[1].registers[0] = 42;
+
+        vm.run_once();
+
+        assert_eq!(vm.frames.len(), 1);
+        assert_eq!(vm.frames[0].registers[2], 42);
+    }
+
+    #[test]
+    fn test_call_frame_has_separate_registers() {
+        let mut vm = VM::new(vec![], vec![]);
+
+        // R1 contains the function address.
+        vm.frames[0].registers[1] = 4;
+
+        vm.program = vec![
+            Opcode::CALL as u8,
+            1, // target register
+            2, // caller destination register
+            Opcode::HLT as u8,
+            Opcode::RET as u8,
+        ];
+
+        vm.run_once();
+
+        assert_eq!(vm.frames.len(), 2);
+
+        // Modify the caller's registers.
+        vm.frames[0].registers[0] = 99;
+
+        // Ensure the callee's registers are separate.
+        assert_eq!(vm.frames[1].registers[0], 0);
+    }
+
+    #[test]
+    fn test_nested_call_frames() {
+        let mut vm = VM::new(vec![], vec![]);
+
+        // Main's R1 contains the address of the first function.
+        vm.frames[0].registers[1] = 4;
+
+        vm.program = vec![
+            // ----------------
+            // Main
+            // ----------------
+
+            // 0: CALL R1, R3
+            Opcode::CALL as u8,
+            1, // target register
+            3, // return destination register
+            // 3: HLT
+            Opcode::HLT as u8,
+            // ----------------
+            // First function
+            // ----------------
+
+            // 4: CALL R1, R4
+            Opcode::CALL as u8,
+            1, // target register
+            4, // return destination register
+            // 7: RET
+            Opcode::RET as u8,
+            // ----------------
+            // Second function
+            // ----------------
+
+            // 8: RET
+            Opcode::RET as u8,
+        ];
+
+        // First CALL:
+        // main -> first function
+        vm.run_once();
+
+        assert_eq!(vm.frames.len(), 2);
+
+        // The first function knows where the second function is.
+        vm.frames[1].registers[1] = 8;
+
+        // Second CALL:
+        // first function -> second function
+        vm.run_once();
+
+        assert_eq!(vm.frames.len(), 3);
+
+        // Simulate the second function producing a result.
+        // RET currently always returns R0.
+        vm.frames[2].registers[0] = 42;
+
+        // Return from second function.
+        vm.run_once();
+
+        assert_eq!(vm.frames.len(), 2);
+
+        // The result should have been placed in R4
+        // of the first function.
+        assert_eq!(vm.frames[1].registers[4], 42);
+
+        // The first function wants to return that result.
+        // Our current RET convention reads R0.
+        vm.frames[1].registers[0] = vm.frames[1].registers[4];
+
+        // Return from first function.
+        vm.run_once();
+
+        assert_eq!(vm.frames.len(), 1);
+
+        // The result should now be in R3 of main.
+        assert_eq!(vm.frames[0].registers[3], 42);
     }
 }
