@@ -2,10 +2,19 @@ use crate::ast::*;
 use crate::instruction::Opcode;
 use std::collections::HashMap;
 
+const RESERVED_CONSTANT: i64 = i64::MIN;
+
 pub struct Compiler {
     pub program: Vec<u8>,
+
+    // Local register allocation.
     next_register: u8,
     symbols: HashMap<String, u8>,
+
+    // Global register allocation.
+    next_global_register: u8,
+    globals: HashMap<String, u8>,
+
     pub constant_pool: Vec<i64>,
 }
 
@@ -15,6 +24,8 @@ impl Compiler {
             program: vec![],
             next_register: 0,
             symbols: HashMap::new(),
+            next_global_register: 0,
+            globals: HashMap::new(),
             constant_pool: vec![],
         }
     }
@@ -62,6 +73,11 @@ impl Compiler {
 
         self.program.push(Opcode::HLT as u8);
 
+        log::debug!("next_register: {}", self.next_register);
+        log::debug!("symbols: {:?}", self.symbols);
+        log::debug!("bytes: {:?}", self.program);
+        log::debug!("constant_pool: {:?}", self.constant_pool);
+
         (
             self.program.clone(),
             self.constant_pool.clone(),
@@ -87,6 +103,12 @@ impl Compiler {
         r
     }
 
+    fn alloc_global_register(&mut self) -> u8 {
+        let r = self.next_global_register;
+        self.next_global_register = self.next_global_register.wrapping_add(1);
+        r
+    }
+
     /// Intern a constant value into the constant pool and return its index.
     /// This deduplicates constants so the same value isn't stored multiple times.
     fn intern_constant(&mut self, val: i64) -> u16 {
@@ -102,7 +124,7 @@ impl Compiler {
 
     /// Reserve a slot in the constant pool for backpatching and return its index.
     fn reserve_constant(&mut self) -> usize {
-        self.constant_pool.push(0);
+        self.constant_pool.push(RESERVED_CONSTANT);
         self.constant_pool.len() - 1
     }
 
@@ -111,9 +133,29 @@ impl Compiler {
         self.symbols.get(name).copied()
     }
 
+    /// Return the register index for a named global symbol, if present.
+    pub fn get_global(&self, name: &str) -> Option<u8> {
+        self.globals.get(name).copied()
+    }
+
     fn compile_statement(&mut self, stmt: &Box<dyn Statement>) -> Option<u8> {
         // Downcast to concrete statements we support
         if let Some(let_stmt) = stmt.as_any().downcast_ref::<LetStatement>() {
+            // In case of a function literal, we store it in a gloabl register
+            // so that it can be called from anywhere.
+            if let Some(_func_lit) = let_stmt.value.as_any().downcast_ref::<FunctionLiteral>() {
+                // Reserve the global register first.
+                let reg = self.alloc_global_register();
+
+                // Make the function visible while its own body is compiled.
+                self.globals.insert(let_stmt.name.value.clone(), reg);
+
+                // FunctionLiteral will use this global register.
+                self.compile_expression_dest(&let_stmt.value, Some(reg));
+
+                return None;
+            }
+
             // Allocate a register for the `let` binding and compile the value into it.
             let reg = self.alloc_register();
             let _ = self.compile_expression_dest(&let_stmt.value, Some(reg));
@@ -192,6 +234,12 @@ impl Compiler {
                 // existing symbol register.
                 return reg;
             }
+
+            // Look in globals after locals; this allows a local `let` to shadow a global function.
+            if let Some(&reg) = self.globals.get(&ident.value) {
+                return reg;
+            }
+
             // unknown ident -> load 0
             let reg = if let Some(d) = into {
                 d
@@ -496,6 +544,10 @@ impl Compiler {
             // For now: argument 0 -> R0, argument 1 -> R1, etc.
             let saved_symbols = self.symbols.clone();
 
+            let saved_next_register = self.next_register;
+
+            self.next_register = (func_lit.parameters.len() + 1) as u8;
+
             for (i, param) in func_lit.parameters.iter().enumerate() {
                 self.symbols.insert(param.value.clone(), (i + 1) as u8);
             }
@@ -517,21 +569,23 @@ impl Compiler {
             // Restore the surrounding symbol scope.
             self.symbols = saved_symbols;
 
+            self.next_register = saved_next_register;
+
             // Store the function's address as its value.
             let func_idx = self.intern_constant(func_address as i64);
 
-            let reg = if let Some(d) = into {
+            let global_reg = if let Some(d) = into {
                 d
             } else {
-                self.alloc_register()
+                self.alloc_global_register()
             };
 
-            self.program.push(Opcode::LOAD as u8);
-            self.program.push(reg);
+            self.program.push(Opcode::LOAD_GLOBAL as u8);
+            self.program.push(global_reg);
             self.program.push(((func_idx >> 8) & 0xFF) as u8);
             self.program.push((func_idx & 0xFF) as u8);
 
-            return reg;
+            return global_reg;
         }
 
         if let Some(call_expr) = expr.as_any().downcast_ref::<CallExpression>() {
@@ -1231,13 +1285,13 @@ mod tests {
         let mut compiler = Compiler::new();
         let (bytes, _pool, _last) = compiler.compile_statements(&program);
 
-        let add_reg = compiler.get_symbol("add").expect("symbol add should exist");
+        let add_reg = compiler.get_global("add").expect("symbol add should exist");
 
         let func_address = {
             let mut vm = crate::vm::VM::new(bytes.clone(), _pool);
             vm.run();
 
-            vm.frames[0].registers[add_reg as usize] as usize
+            vm.global_registers[add_reg as usize] as usize
         };
 
         assert_eq!(

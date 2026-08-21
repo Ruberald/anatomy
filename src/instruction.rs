@@ -19,6 +19,7 @@ pub enum Opcode {
     JNEQ,
     CALL,
     RET,
+    LOAD_GLOBAL,
     IGL,
 }
 
@@ -55,6 +56,7 @@ impl From<u8> for Opcode {
             16 => Self::JNEQ,
             17 => Self::CALL,
             18 => Self::RET,
+            19 => Self::LOAD_GLOBAL,
             _ => Self::IGL,
         }
     }

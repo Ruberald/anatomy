@@ -9,6 +9,7 @@ pub struct CallFrame {
 
 pub struct VM {
     pub frames: Vec<CallFrame>,
+    pub global_registers: [i64; 32],
     pub program: Vec<u8>,
     remainder: u32,
     pub equal_flag: bool,
@@ -24,6 +25,7 @@ impl VM {
                 return_pc: None,
                 return_register: None,
             }],
+            global_registers: [0; 32],
             program: bytes,
             remainder: 0,
             equal_flag: false,
@@ -79,6 +81,14 @@ impl VM {
                 log::debug!("Loading {number} into register {register}");
                 let frame = self.frames.last_mut().unwrap();
                 frame.registers[register] = number;
+            }
+
+            Opcode::LOAD_GLOBAL => {
+                let register = self.next_8_bits() as usize;
+                let index = self.next_16_bits() as usize;
+                let number = self.constant_pool[index];
+                log::debug!("Loading {number} into global register {register}");
+                self.global_registers[register] = number;
             }
 
             Opcode::HLT => {
@@ -239,7 +249,7 @@ impl VM {
 
                 let frame = self.frames.last_mut().unwrap();
 
-                let target = frame.registers[reg_idx] as usize;
+                let target = self.global_registers[reg_idx] as usize;
                 let return_pc = frame.pc;
 
                 let mut registers = [0; 32];
@@ -336,8 +346,8 @@ mod tests {
     fn test_call_frame_returns_value_to_caller() {
         let mut vm = VM::new(vec![], vec![]);
 
-        // R1 contains the function address.
-        vm.frames[0].registers[1] = 5;
+        // R1 global register contains the function address.
+        vm.global_registers[1] = 5;
 
         vm.program = vec![
             Opcode::CALL as u8,
@@ -365,8 +375,8 @@ mod tests {
     fn test_call_frame_has_separate_registers() {
         let mut vm = VM::new(vec![], vec![]);
 
-        // R1 contains the function address.
-        vm.frames[0].registers[1] = 5;
+        // R1 global register contains the function address.
+        vm.global_registers[1] = 5;
 
         vm.program = vec![
             Opcode::CALL as u8,
@@ -392,8 +402,8 @@ mod tests {
     fn test_nested_call_frames() {
         let mut vm = VM::new(vec![], vec![]);
 
-        // Main's R1 contains the address of the first function.
-        vm.frames[0].registers[1] = 5;
+        // Global R1 contains the address of the first function.
+        vm.global_registers[1] = 5;
 
         vm.program = vec![
             // ----------------
@@ -433,7 +443,7 @@ mod tests {
         assert_eq!(vm.frames.len(), 2);
 
         // The first function knows where the second function is.
-        vm.frames[1].registers[1] = 10;
+        vm.global_registers[1] = 10;
 
         // Second CALL:
         // first function -> second function
@@ -515,7 +525,7 @@ mod tests {
         // R3 = address of function
         vm.frames[0].registers[1] = 10;
         vm.frames[0].registers[2] = 20;
-        vm.frames[0].registers[3] = 7;
+        vm.global_registers[3] = 7;
 
         vm.program = vec![
             // 0:
