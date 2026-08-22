@@ -116,6 +116,7 @@ pub struct BlockStatement {
     pub statements: Vec<Box<dyn Statement>>,
 }
 impl Statement for BlockStatement {}
+impl Expression for BlockStatement {}
 impl Node for BlockStatement {
     fn token_type(&self) -> TokenType {
         self.token.token_type.clone()
@@ -255,7 +256,7 @@ pub struct IfExpression {
     pub token: Token, // The 'if' token
     pub condition: Box<dyn Expression>,
     pub consequence: BlockStatement,
-    pub alternative: Option<BlockStatement>,
+    pub alternative: Option<Box<dyn Expression>>, // This can be another IfExpression or a BlockStatement
 }
 
 impl Node for IfExpression {
@@ -269,14 +270,17 @@ impl Node for IfExpression {
 
     fn string(&self) -> String {
         let mut out = String::new();
+
         out.push_str("if");
         out.push_str(&self.condition.string());
         out.push(' ');
         out.push_str(&self.consequence.string());
+
         if let Some(alt) = &self.alternative {
             out.push_str("else ");
             out.push_str(&alt.string());
         }
+
         out
     }
 }

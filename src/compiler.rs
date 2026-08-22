@@ -394,20 +394,21 @@ impl Compiler {
                 .downcast_ref::<InfixExpression>()
                 .map(|inf| matches!(inf.operator.as_str(), "==" | "!=" | ">" | "<" | ">=" | "<="))
                 .unwrap_or(false);
+
             // Placeholder index for the alternative target; will be set inside
             // each branch so we can backpatch after compiling consequence/alt.
-            let mut alt_const_idx: usize = 0;
+            let alt_const_idx: usize = self.reserve_constant();
+
+            let alt_reg = self.alloc_register();
 
             if is_comparison {
                 // compile the comparison which will set equal_flag
                 let _ = self.compile_expression_dest(&if_expr.condition, None);
 
-                // reserve placeholder for alternative target and record its index
-                alt_const_idx = self.reserve_constant();
-
-                let alt_reg = self.alloc_register();
+                // Load the address of the alternative.
                 self.program.push(Opcode::LOAD as u8);
                 self.program.push(alt_reg);
+
                 let alt_idx_u16 = alt_const_idx as u16;
                 self.program.push(((alt_idx_u16 >> 8) & 0xFF) as u8);
                 self.program.push((alt_idx_u16 & 0xFF) as u8);
@@ -424,6 +425,7 @@ impl Compiler {
                 // load zero constant into a register for comparison
                 let zero_idx = self.intern_constant(0) as u16;
                 let zero_reg = self.alloc_register();
+
                 self.program.push(Opcode::LOAD as u8);
                 self.program.push(zero_reg);
                 self.program.push(((zero_idx >> 8) & 0xFF) as u8);
@@ -435,16 +437,14 @@ impl Compiler {
                 self.program.push(zero_reg);
                 self.program.push(0); // padding
 
-                // prepare placeholder for jump-to-alternative
-                alt_const_idx = self.reserve_constant(); // usize
-                let alt_reg = self.alloc_register();
+                // JEQ alt_reg -> if condition == 0 jump to alternative
                 self.program.push(Opcode::LOAD as u8);
                 self.program.push(alt_reg);
+
                 let alt_idx_u16 = alt_const_idx as u16;
                 self.program.push(((alt_idx_u16 >> 8) & 0xFF) as u8);
                 self.program.push((alt_idx_u16 & 0xFF) as u8);
 
-                // JEQ alt_reg -> if condition == 0 jump to alternative start
                 self.program.push(Opcode::JEQ as u8);
                 self.program.push(alt_reg);
             }
@@ -475,47 +475,60 @@ impl Compiler {
             // Compile consequence. If the condition is a compile-time `true`,
             // commit symbol changes from the consequence; otherwise isolate them.
             let consequence_commit = matches!(const_condition, Some(true));
-            if let Some(_) = if_expr
-                .consequence
-                .statements
-                .iter()
-                .enumerate()
-                .next_back()
-            {
+
+            if !if_expr.consequence.statements.is_empty() {
                 self.compile_block(&if_expr.consequence, consequence_commit, dest);
             }
 
-            if let Some(alt_block) = &if_expr.alternative {
-                // need to jump over the alternative after consequence
-                let after_const_idx = self.reserve_constant();
-                let after_reg = self.alloc_register();
-                self.program.push(Opcode::LOAD as u8);
-                self.program.push(after_reg);
-                let after_idx_u16 = (after_const_idx as u16);
-                self.program.push(((after_idx_u16 >> 8) & 0xFF) as u8);
-                self.program.push((after_idx_u16 & 0xFF) as u8);
+            // After the consequence, skip over the alternative.
+            let after_const_idx = self.reserve_constant();
+            let after_reg = self.alloc_register();
 
-                // unconditional jump to after-alternative
-                self.program.push(Opcode::JMP as u8);
-                self.program.push(after_reg);
+            self.program.push(Opcode::LOAD as u8);
+            self.program.push(after_reg);
 
-                // alternative start position
-                let alt_start = self.program.len();
-                // If the condition is a compile-time `false`, commit the
-                // alternative's symbol changes to the parent; otherwise
-                // isolate them so branch-local lets don't leak.
-                let alternative_commit = matches!(const_condition, Some(false));
-                self.compile_block(alt_block, alternative_commit, dest);
-                let alt_end = self.program.len();
+            let after_idx_u16 = after_const_idx as u16;
+            self.program.push(((after_idx_u16 >> 8) & 0xFF) as u8);
+            self.program.push((after_idx_u16 & 0xFF) as u8);
 
-                // backpatch placeholders with actual addresses
-                self.constant_pool[alt_const_idx] = alt_start as i64;
-                self.constant_pool[after_const_idx] = alt_end as i64;
-            } else {
-                // no alternative: patch alt to point right after consequence
-                let alt_start = self.program.len();
-                self.constant_pool[alt_const_idx] = alt_start as i64;
+            // unconditional jump to after-alternative
+            self.program.push(Opcode::JMP as u8);
+            self.program.push(after_reg);
+
+            // alternative start position
+            let alt_start = self.program.len();
+
+            // Patch the condition's false jump to the beginning of the alternative.
+            self.constant_pool[alt_const_idx] = alt_start as i64;
+
+            if let Some(alternative) = &if_expr.alternative {
+                // If the alternative is another IfExpression, this is an `else if`.
+                //
+                // Compile it recursively rather than treating it as a normal block.
+                if alternative
+                    .as_any()
+                    .downcast_ref::<IfExpression>()
+                    .is_some()
+                {
+                    self.compile_expression_dest(alternative, Some(dest));
+                }
+                // Otherwise this is a normal `else { ... }` block.
+                else if let Some(alt_block) =
+                    alternative.as_any().downcast_ref::<BlockStatement>()
+                {
+                    // If the condition is a compile-time `false`, commit the
+                    // alternative's symbol changes to the parent; otherwise
+                    // isolate them so branch-local lets don't leak.
+                    let alternative_commit = matches!(const_condition, Some(false));
+
+                    self.compile_block(alt_block, alternative_commit, dest);
+                }
             }
+
+            let after_alt = self.program.len();
+
+            // Patch the unconditional jump after the consequence.
+            self.constant_pool[after_const_idx] = after_alt as i64;
 
             return dest;
         }
@@ -626,7 +639,6 @@ impl Compiler {
             return return_reg;
         }
 
-        // CallExpression, FunctionLiteral and others are not implemented yet.
         // Fallback: allocate a register with 0.
         let reg = self.alloc_register();
         self.program.push(Opcode::LOAD as u8);
@@ -884,11 +896,8 @@ mod tests {
 
         // Compiler should at least load the constants and emit a conditional jump opcode (JEQ/JNEQ)
         assert!(pool.contains(&10));
-        assert!(
-            bytes.contains(&(Opcode::JEQ as u8))
-                || bytes.contains(&(Opcode::JNEQ as u8))
-                || bytes.contains(&(Opcode::JMPF as u8))
-        );
+
+        assert!(bytes.contains(&(Opcode::JEQ as u8)) || bytes.contains(&(Opcode::JNEQ as u8)));
     }
 
     #[test]
@@ -925,7 +934,7 @@ mod tests {
                     }),
                 })],
             },
-            alternative: Some(BlockStatement {
+            alternative: Some(Box::new(BlockStatement {
                 token: Token {
                     token_type: TokenType::LBRACE,
                     literal: Some("{".to_string()),
@@ -943,7 +952,7 @@ mod tests {
                         value: 20,
                     }),
                 })],
-            }),
+            })),
         };
 
         let program = Program {
@@ -963,6 +972,217 @@ mod tests {
         assert!(pool.contains(&20));
         assert!(bytes.contains(&(Opcode::JEQ as u8)) || bytes.contains(&(Opcode::JNEQ as u8)));
         assert!(bytes.contains(&(Opcode::JMP as u8)) || bytes.contains(&(Opcode::JMPF as u8)));
+    }
+
+    #[test]
+    fn test_compile_if_expression_with_else_if() {
+        // if (true) { 10 } else if (false) { 20 }
+        let if_expr = IfExpression {
+            token: Token {
+                token_type: TokenType::IF,
+                literal: Some("if".to_string()),
+            },
+            condition: Box::new(Boolean {
+                token: Token {
+                    token_type: TokenType::TRUE,
+                    literal: Some("true".to_string()),
+                },
+                value: true,
+            }),
+            consequence: BlockStatement {
+                token: Token {
+                    token_type: TokenType::LBRACE,
+                    literal: Some("{".to_string()),
+                },
+                statements: vec![Box::new(ExpressionStatement {
+                    token: Token {
+                        token_type: TokenType::INT,
+                        literal: Some("10".to_string()),
+                    },
+                    expression: Box::new(IntegerLiteral {
+                        token: Token {
+                            token_type: TokenType::INT,
+                            literal: Some("10".to_string()),
+                        },
+                        value: 10,
+                    }),
+                })],
+            },
+            alternative: Some(Box::new(IfExpression {
+                token: Token {
+                    token_type: TokenType::IF,
+                    literal: Some("if".to_string()),
+                },
+                condition: Box::new(Boolean {
+                    token: Token {
+                        token_type: TokenType::FALSE,
+                        literal: Some("false".to_string()),
+                    },
+                    value: false,
+                }),
+                consequence: BlockStatement {
+                    token: Token {
+                        token_type: TokenType::LBRACE,
+                        literal: Some("{".to_string()),
+                    },
+                    statements: vec![Box::new(ExpressionStatement {
+                        token: Token {
+                            token_type: TokenType::INT,
+                            literal: Some("20".to_string()),
+                        },
+                        expression: Box::new(IntegerLiteral {
+                            token: Token {
+                                token_type: TokenType::INT,
+                                literal: Some("20".to_string()),
+                            },
+                            value: 20,
+                        }),
+                    })],
+                },
+                alternative: None,
+            })),
+        };
+
+        let program = Program {
+            statements: vec![Box::new(ExpressionStatement {
+                token: Token {
+                    token_type: TokenType::IF,
+                    literal: Some("if".to_string()),
+                },
+                expression: Box::new(if_expr),
+            })],
+        };
+
+        let (bytes, pool) = compile_program(&program);
+
+        // Compiler should load both constants and emit conditional and unconditional jumps
+        // The first conditional jump should be to the else-if, and the second conditional jump
+        // should be to the end of the if-else chain.
+
+        assert!(pool.contains(&10));
+        assert!(pool.contains(&20));
+        assert!(bytes.contains(&(Opcode::JEQ as u8)) || bytes.contains(&(Opcode::JNEQ as u8)));
+        assert!(bytes.contains(&(Opcode::JMP as u8)) || bytes.contains(&(Opcode::JMPF as u8)));
+    }
+
+    #[test]
+    fn test_compile_if_expression_with_else_if_and_else_runtime() {
+        // let x = if (false) { 10 } else if (true) { 20 } else { 30 }
+        let if_expr = IfExpression {
+            token: Token {
+                token_type: TokenType::IF,
+                literal: Some("if".to_string()),
+            },
+            condition: Box::new(Boolean {
+                token: Token {
+                    token_type: TokenType::FALSE,
+                    literal: Some("false".to_string()),
+                },
+                value: false,
+            }),
+            consequence: BlockStatement {
+                token: Token {
+                    token_type: TokenType::LBRACE,
+                    literal: Some("{".to_string()),
+                },
+                statements: vec![Box::new(ExpressionStatement {
+                    token: Token {
+                        token_type: TokenType::INT,
+                        literal: Some("10".to_string()),
+                    },
+                    expression: Box::new(IntegerLiteral {
+                        token: Token {
+                            token_type: TokenType::INT,
+                            literal: Some("10".to_string()),
+                        },
+                        value: 10,
+                    }),
+                })],
+            },
+            alternative: Some(Box::new(IfExpression {
+                token: Token {
+                    token_type: TokenType::IF,
+                    literal: Some("if".to_string()),
+                },
+                condition: Box::new(Boolean {
+                    token: Token {
+                        token_type: TokenType::TRUE,
+                        literal: Some("true".to_string()),
+                    },
+                    value: true,
+                }),
+                consequence: BlockStatement {
+                    token: Token {
+                        token_type: TokenType::LBRACE,
+                        literal: Some("{".to_string()),
+                    },
+                    statements: vec![Box::new(ExpressionStatement {
+                        token: Token {
+                            token_type: TokenType::INT,
+                            literal: Some("20".to_string()),
+                        },
+                        expression: Box::new(IntegerLiteral {
+                            token: Token {
+                                token_type: TokenType::INT,
+                                literal: Some("20".to_string()),
+                            },
+                            value: 20,
+                        }),
+                    })],
+                },
+                alternative: Some(Box::new(BlockStatement {
+                    token: Token {
+                        token_type: TokenType::LBRACE,
+                        literal: Some("{".to_string()),
+                    },
+                    statements: vec![Box::new(ExpressionStatement {
+                        token: Token {
+                            token_type: TokenType::INT,
+                            literal: Some("30".to_string()),
+                        },
+                        expression: Box::new(IntegerLiteral {
+                            token: Token {
+                                token_type: TokenType::INT,
+                                literal: Some("30".to_string()),
+                            },
+                            value: 30,
+                        }),
+                    })],
+                })),
+            })),
+        };
+
+        let program = Program {
+            statements: vec![Box::new(LetStatement {
+                token: Token {
+                    token_type: TokenType::LET,
+                    literal: Some("let".to_string()),
+                },
+                name: Identifier {
+                    token: Token {
+                        token_type: TokenType::IDENT,
+                        literal: Some("x".to_string()),
+                    },
+                    value: "x".to_string(),
+                },
+                value: Box::new(if_expr),
+            })],
+        };
+
+        let mut compiler = Compiler::new();
+        let (bytes, pool, _last) = compiler.compile_statements(&program);
+
+        // runtime test
+        assert!(pool.contains(&10));
+        assert!(pool.contains(&20));
+        assert!(pool.contains(&30));
+
+        // check VM register
+        let mut vm = crate::vm::VM::new(bytes, pool);
+        vm.run();
+
+        let reg = compiler.get_symbol("x").expect("symbol x should exist");
+        assert_eq!(vm.frames[0].registers[reg as usize], 20);
     }
 
     #[test]
@@ -999,7 +1219,7 @@ mod tests {
                     }),
                 })],
             },
-            alternative: Some(BlockStatement {
+            alternative: Some(Box::new(BlockStatement {
                 token: Token {
                     token_type: TokenType::LBRACE,
                     literal: Some("{".to_string()),
@@ -1017,7 +1237,7 @@ mod tests {
                         value: 20,
                     }),
                 })],
-            }),
+            })),
         };
 
         let let_stmt = LetStatement {

@@ -292,11 +292,20 @@ impl Parser {
         if self.peek_token.token_type == TokenType::ELSE {
             self.next_token();
 
-            if !self.expect_peek(TokenType::LBRACE) {
-                return None;
-            }
+            // handling else if case
+            if self.peek_token.token_type == TokenType::IF {
+                self.next_token();
 
-            alternative = Some(self.parse_block_statement()?);
+                // Parse the nested if.
+                alternative = Some(self.parse_if_expression()?);
+            } else {
+                if !self.expect_peek(TokenType::LBRACE) {
+                    return None;
+                }
+
+                let block = self.parse_block_statement()?;
+                alternative = Some(Box::new(block));
+            }
         }
 
         Some(Box::new(IfExpression {
@@ -768,7 +777,14 @@ mod tests {
 
         assert!(if_expr.alternative.is_some(), "Expected alternative block");
 
-        let alternative = if_expr.alternative.as_ref().unwrap();
+        let alternative = if_expr
+            .alternative
+            .as_ref()
+            .unwrap()
+            .as_any()
+            .downcast_ref::<BlockStatement>()
+            .expect("Expected BlockStatement");
+
         assert_eq!(
             alternative.statements.len(),
             1,
@@ -787,6 +803,82 @@ mod tests {
             .downcast_ref::<Identifier>()
             .expect("Expected Identifier");
         assert_eq!(alternative_expr.value, "y");
+    }
+
+    #[test]
+    fn test_if_else_if_expression() {
+        let input = "if (x < y) { x } else if (x > y) { y } else { z }";
+
+        let lexer = Lexer::new(input.to_string());
+        let mut parser = Parser::new(lexer);
+
+        let program = parser.parse_program();
+        check_parser_errors(&parser);
+
+        assert_eq!(
+            program.statements.len(),
+            1,
+            "Program.statements does not contain 1 statement"
+        );
+
+        let stmt = &program.statements[0];
+        let expr_stmt = stmt
+            .as_any()
+            .downcast_ref::<ExpressionStatement>()
+            .expect("Expected ExpressionStatement");
+
+        let if_expr = expr_stmt
+            .expression
+            .as_any()
+            .downcast_ref::<IfExpression>()
+            .expect("Expected IfExpression");
+
+        assert!(if_expr.alternative.is_some(), "Expected alternative block");
+
+        let alternative = if_expr
+            .alternative
+            .as_ref()
+            .unwrap()
+            .as_any()
+            .downcast_ref::<IfExpression>()
+            .expect("Expected IfExpression for else if");
+
+        assert_eq!(
+            alternative
+                .condition
+                .as_any()
+                .downcast_ref::<InfixExpression>()
+                .expect("Expected InfixExpression for else if condition")
+                .operator
+                .to_string(),
+            ">"
+        );
+
+        let alternative_consequence = alternative
+            .consequence
+            .as_any()
+            .downcast_ref::<BlockStatement>()
+            .expect("Expected BlockStatement for else if consequence");
+
+        assert_eq!(
+            alternative_consequence.statements.len(),
+            1,
+            "ifExpr.alternative.consequence.statements does not contain 1 statement"
+        );
+
+        let alternative_alternative = alternative
+            .alternative
+            .as_ref()
+            .unwrap()
+            .as_any()
+            .downcast_ref::<BlockStatement>()
+            .expect("Expected BlockStatement for else if alternative");
+
+        assert_eq!(
+            alternative_alternative.statements.len(),
+            1,
+            "ifExpr.alternative.alternative.statements does not contain 1 statement"
+        );
     }
 
     #[test]
