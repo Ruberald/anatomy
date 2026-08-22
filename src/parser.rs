@@ -84,6 +84,7 @@ impl Parser {
         p.register_prefix(TokenType::FALSE, Parser::parse_boolean);
         p.register_prefix(TokenType::LPAREN, Parser::parse_grouped_expression);
         p.register_prefix(TokenType::IF, Parser::parse_if_expression);
+        p.register_prefix(TokenType::WHILE, Parser::parse_while_expression);
         p.register_prefix(TokenType::FUNCTION, Parser::parse_function_literal);
 
         // -------- infix --------
@@ -313,6 +314,33 @@ impl Parser {
             condition,
             consequence,
             alternative,
+        }))
+    }
+
+    fn parse_while_expression(&mut self) -> Option<Box<dyn Expression>> {
+        let token = self.cur_token.clone();
+
+        if !self.expect_peek(TokenType::LPAREN) {
+            return None;
+        }
+
+        self.next_token();
+        let condition = self.parse_expression(Precedence::LOWEST)?;
+
+        if !self.expect_peek(TokenType::RPAREN) {
+            return None;
+        }
+
+        if !self.expect_peek(TokenType::LBRACE) {
+            return None;
+        }
+
+        let body = self.parse_block_statement()?;
+
+        Some(Box::new(WhileExpression {
+            token,
+            condition,
+            body,
         }))
     }
 
@@ -879,6 +907,75 @@ mod tests {
             1,
             "ifExpr.alternative.alternative.statements does not contain 1 statement"
         );
+    }
+
+    #[test]
+    fn test_while_expression() {
+        let input = "while (x < y) { x }";
+
+        let lexer = Lexer::new(input.to_string());
+        let mut parser = Parser::new(lexer);
+
+        let program = parser.parse_program();
+        check_parser_errors(&parser);
+
+        assert_eq!(
+            program.statements.len(),
+            1,
+            "Program.statements does not contain 1 statement"
+        );
+
+        let stmt = &program.statements[0];
+        let expr_stmt = stmt
+            .as_any()
+            .downcast_ref::<ExpressionStatement>()
+            .expect("Expected ExpressionStatement");
+
+        let while_expr = expr_stmt
+            .expression
+            .as_any()
+            .downcast_ref::<WhileExpression>()
+            .expect("Expected WhileExpression");
+
+        let condition = while_expr
+            .condition
+            .as_any()
+            .downcast_ref::<InfixExpression>()
+            .expect("Expected InfixExpression");
+        assert_eq!(condition.operator.to_string(), "<");
+
+        let left = condition
+            .left
+            .as_any()
+            .downcast_ref::<Identifier>()
+            .expect("Expected Identifier");
+        assert_eq!(left.value, "x");
+
+        let right = condition
+            .right
+            .as_any()
+            .downcast_ref::<Identifier>()
+            .expect("Expected Identifier");
+        assert_eq!(right.value, "y");
+
+        assert_eq!(
+            while_expr.body.statements.len(),
+            1,
+            "whileExpr.body.statements does not contain 1 statement"
+        );
+
+        let body_stmt = &while_expr.body.statements[0];
+        let body_expr_stmt = body_stmt
+            .as_any()
+            .downcast_ref::<ExpressionStatement>()
+            .expect("Expected ExpressionStatement");
+
+        let body_expr = body_expr_stmt
+            .expression
+            .as_any()
+            .downcast_ref::<Identifier>()
+            .expect("Expected Identifier");
+        assert_eq!(body_expr.value, "x");
     }
 
     #[test]

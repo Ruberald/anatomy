@@ -30,6 +30,7 @@ pub enum TokenType {
     LET,
     IF,
     ELSE,
+    WHILE,
     RETURN,
     IDENT,
 }
@@ -62,6 +63,7 @@ impl ToString for TokenType {
             TokenType::LET => "let".to_string(),
             TokenType::IF => "if".to_string(),
             TokenType::ELSE => "else".to_string(),
+            TokenType::WHILE => "while".to_string(),
             TokenType::RETURN => "return".to_string(),
             TokenType::IDENT => "IDENT".to_string(),
         }
@@ -121,6 +123,7 @@ impl Lexer {
             "fn" => Token { token_type: TokenType::FUNCTION, literal: None, },
             "if" => Token { token_type: TokenType::IF, literal: None, },
             "else" => Token { token_type: TokenType::ELSE, literal: None, },
+            "while" => Token { token_type: TokenType::WHILE, literal: None, },
             "return" => Token { token_type: TokenType::RETURN, literal: None, },
             "true" => Token { token_type: TokenType::TRUE, literal: None, },
             "false" => Token { token_type: TokenType::FALSE, literal: None, },
@@ -314,6 +317,10 @@ mod tests {
                 return false;
             }
 
+            while (x < 10) {
+                x = x + 1;
+            }
+
             10 == 10;
             10 != 9;
             ",
@@ -395,6 +402,22 @@ mod tests {
             Token { token_type: TokenType::LBRACE, literal: None },
             Token { token_type: TokenType::RETURN, literal: None },
             Token { token_type: TokenType::FALSE, literal: None },
+            Token { token_type: TokenType::SEMICOLON, literal: None },
+            Token { token_type: TokenType::RBRACE, literal: None },
+
+            // NEW SECTION: "while (x < 10) { x = x + 1; }"
+            Token { token_type: TokenType::WHILE, literal: None },
+            Token { token_type: TokenType::LPAREN, literal: None },
+            Token { token_type: TokenType::IDENT, literal: Some("x".to_string()) },
+            Token { token_type: TokenType::LT, literal: None },
+            Token { token_type: TokenType::INT, literal: Some("10".to_string()) },
+            Token { token_type: TokenType::RPAREN, literal: None },
+            Token { token_type: TokenType::LBRACE, literal: None },
+            Token { token_type: TokenType::IDENT, literal: Some("x".to_string()) },
+            Token { token_type: TokenType::ASSIGN, literal: None },
+            Token { token_type: TokenType::IDENT, literal: Some("x".to_string()) },
+            Token { token_type: TokenType::PLUS, literal: None },
+            Token { token_type: TokenType::INT, literal: Some("1".to_string()) },
             Token { token_type: TokenType::SEMICOLON, literal: None },
             Token { token_type: TokenType::RBRACE, literal: None },
 

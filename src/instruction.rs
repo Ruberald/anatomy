@@ -20,6 +20,7 @@ pub enum Opcode {
     CALL,
     RET,
     LOAD_GLOBAL,
+    MOV,
     IGL,
 }
 
@@ -57,6 +58,7 @@ impl From<u8> for Opcode {
             17 => Self::CALL,
             18 => Self::RET,
             19 => Self::LOAD_GLOBAL,
+            20 => Self::MOV,
             _ => Self::IGL,
         }
     }

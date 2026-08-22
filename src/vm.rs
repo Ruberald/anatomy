@@ -91,6 +91,14 @@ impl VM {
                 self.global_registers[register] = number;
             }
 
+            Opcode::MOV => {
+                let src = self.next_8_bits() as usize;
+                let dest = self.next_8_bits() as usize;
+
+                let frame = self.frames.last_mut().unwrap();
+                frame.registers[dest] = frame.registers[src];
+            }
+
             Opcode::HLT => {
                 log::debug!("HLT encountered");
                 return true;

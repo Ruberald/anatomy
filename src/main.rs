@@ -37,6 +37,8 @@ fn run_file(path: &str) {
 
     if let Some(last_expr) = last_expr {
         println!("{}", vm.frames[0].registers[last_expr as usize]);
+
+        println!("All registers: {:#?}", vm.frames[0].registers);
     }
 }
 

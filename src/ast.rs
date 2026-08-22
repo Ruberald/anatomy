@@ -286,6 +286,32 @@ impl Node for IfExpression {
 }
 impl Expression for IfExpression {}
 
+pub struct WhileExpression {
+    pub token: Token, // The 'while' token
+    pub condition: Box<dyn Expression>,
+    pub body: BlockStatement,
+}
+
+impl Node for WhileExpression {
+    fn token_type(&self) -> TokenType {
+        self.token.token_type.clone()
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn string(&self) -> String {
+        let mut out = String::new();
+        out.push_str("while");
+        out.push_str(&self.condition.string());
+        out.push(' ');
+        out.push_str(&self.body.string());
+        out
+    }
+}
+impl Expression for WhileExpression {}
+
 pub struct FunctionLiteral {
     pub token: Token, // The 'fn' token
     pub parameters: Vec<Identifier>,

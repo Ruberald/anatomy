@@ -339,25 +339,25 @@ impl Compiler {
                     self.program.push(dest);
                 }
                 "=" => {
-                    // Assignment: compile RHS into the LHS symbol's register.
                     if let Some(ident) =
                         infix.left.as_any().downcast_ref::<crate::ast::Identifier>()
                     {
                         let name = ident.value.clone();
-                        if let Some(&reg) = self.symbols.get(&name) {
-                            let _ = self.compile_expression_dest(&infix.right, Some(reg));
-                            return reg;
-                        } else {
-                            // If symbol didn't exist, create it (like a top-level let)
-                            let reg = self.alloc_register();
-                            let _ = self.compile_expression_dest(&infix.right, Some(reg));
-                            self.symbols.insert(name, reg);
-                            return reg;
+
+                        if let Some(&dest) = self.symbols.get(&name) {
+                            let src = self.compile_expression_dest(&infix.right, None);
+
+                            if src != dest {
+                                self.program.push(Opcode::MOV as u8);
+                                self.program.push(src);
+                                self.program.push(dest);
+                            }
+
+                            return dest;
                         }
                     }
-                    // fallback: compile right and return its register
-                    let r = self.compile_expression_dest(&infix.right, None);
-                    return r;
+
+                    return self.compile_expression_dest(&infix.right, None);
                 }
                 "==" | "!=" | ">" | "<" | ">=" | "<=" => {
                     let opcode = match infix.operator.as_str() {
@@ -531,6 +531,70 @@ impl Compiler {
             self.constant_pool[after_const_idx] = after_alt as i64;
 
             return dest;
+        }
+
+        if let Some(while_expr) = expr.as_any().downcast_ref::<WhileExpression>() {
+            let cond_start = self.program.len();
+
+            // Compile condition.
+            // Comparison sets equal_flag.
+            self.compile_expression_dest(&while_expr.condition, None);
+
+            // Reserve destination.
+            let end_const_idx = self.reserve_constant();
+            let end_reg = self.alloc_register();
+
+            self.program.push(Opcode::LOAD as u8);
+            self.program.push(end_reg);
+
+            let end_idx = end_const_idx as u16;
+            self.program.push((end_idx >> 8) as u8);
+            self.program.push(end_idx as u8);
+
+            self.program.push(Opcode::JNEQ as u8);
+            self.program.push(end_reg);
+
+            // Body.
+            if !while_expr.body.statements.is_empty() {
+                let body_dest = self.alloc_register();
+                self.compile_block(&while_expr.body, false, body_dest);
+            }
+
+            // Jump back to condition.
+            let cond_start_const_idx = self.intern_constant(cond_start as i64);
+            let cond_start_reg = self.alloc_register();
+
+            self.program.push(Opcode::LOAD as u8);
+            self.program.push(cond_start_reg);
+
+            let idx = cond_start_const_idx as u16;
+            self.program.push((idx >> 8) as u8);
+            self.program.push(idx as u8);
+
+            self.program.push(Opcode::JMP as u8);
+            self.program.push(cond_start_reg);
+
+            // Patch end address.
+            let after_loop = self.program.len();
+            self.constant_pool[end_const_idx] = after_loop as i64;
+
+            // while evaluates to 0.
+            let result_reg = if let Some(d) = into {
+                d
+            } else {
+                self.alloc_register()
+            };
+
+            let zero_idx = self.intern_constant(0);
+
+            self.program.push(Opcode::LOAD as u8);
+            self.program.push(result_reg);
+
+            let zero_idx = zero_idx as u16;
+            self.program.push((zero_idx >> 8) as u8);
+            self.program.push(zero_idx as u8);
+
+            return result_reg;
         }
 
         if let Some(func_lit) = expr.as_any().downcast_ref::<FunctionLiteral>() {
@@ -1338,6 +1402,182 @@ mod tests {
                 || bytes.contains(&(Opcode::JNEQ as u8))
                 || bytes.contains(&(Opcode::JMPF as u8))
         );
+    }
+
+    #[test]
+    fn test_compile_while_expression() {
+        // while (false) { 10 }
+        let while_expr = WhileExpression {
+            token: Token {
+                token_type: TokenType::WHILE,
+                literal: Some("while".to_string()),
+            },
+            condition: Box::new(Boolean {
+                token: Token {
+                    token_type: TokenType::FALSE,
+                    literal: Some("false".to_string()),
+                },
+                value: false,
+            }),
+            body: BlockStatement {
+                token: Token {
+                    token_type: TokenType::LBRACE,
+                    literal: Some("{".to_string()),
+                },
+                statements: vec![Box::new(ExpressionStatement {
+                    token: Token {
+                        token_type: TokenType::INT,
+                        literal: Some("10".to_string()),
+                    },
+                    expression: Box::new(IntegerLiteral {
+                        token: Token {
+                            token_type: TokenType::INT,
+                            literal: Some("10".to_string()),
+                        },
+                        value: 10,
+                    }),
+                })],
+            },
+        };
+
+        let program = Program {
+            statements: vec![Box::new(ExpressionStatement {
+                token: Token {
+                    token_type: TokenType::WHILE,
+                    literal: Some("while".to_string()),
+                },
+                expression: Box::new(while_expr),
+            })],
+        };
+
+        let (bytes, pool) = compile_program(&program);
+
+        // Compiler should load the constant and emit a conditional jump opcode (JEQ/JNEQ)
+        assert!(pool.contains(&10));
+        assert!(bytes.contains(&(Opcode::JEQ as u8)) || bytes.contains(&(Opcode::JNEQ as u8)));
+    }
+
+    #[test]
+    fn test_compile_while_expression_runtime() {
+        // let x = 0; while (x < 5) { x = x + 1 }
+        let let_stmt = LetStatement {
+            token: Token {
+                token_type: TokenType::LET,
+                literal: Some("let".to_string()),
+            },
+            name: Identifier {
+                token: Token {
+                    token_type: TokenType::IDENT,
+                    literal: Some("x".to_string()),
+                },
+                value: "x".to_string(),
+            },
+            value: Box::new(IntegerLiteral {
+                token: Token {
+                    token_type: TokenType::INT,
+                    literal: Some("0".to_string()),
+                },
+                value: 0,
+            }),
+        };
+
+        let while_expr = WhileExpression {
+            token: Token {
+                token_type: TokenType::WHILE,
+                literal: Some("while".to_string()),
+            },
+            condition: Box::new(InfixExpression {
+                token: Token {
+                    token_type: TokenType::LT,
+                    literal: Some("<".to_string()),
+                },
+                left: Box::new(Identifier {
+                    token: Token {
+                        token_type: TokenType::IDENT,
+                        literal: Some("x".to_string()),
+                    },
+                    value: "x".to_string(),
+                }),
+                operator: "<".to_string(),
+                right: Box::new(IntegerLiteral {
+                    token: Token {
+                        token_type: TokenType::INT,
+                        literal: Some("5".to_string()),
+                    },
+                    value: 5,
+                }),
+            }),
+            body: BlockStatement {
+                token: Token {
+                    token_type: TokenType::LBRACE,
+                    literal: Some("{".to_string()),
+                },
+                statements: vec![Box::new(ExpressionStatement {
+                    token: Token {
+                        token_type: TokenType::EQ,
+                        literal: Some("=".to_string()),
+                    },
+                    expression: Box::new(InfixExpression {
+                        token: Token {
+                            token_type: TokenType::EQ,
+                            literal: Some("=".to_string()),
+                        },
+                        left: Box::new(Identifier {
+                            token: Token {
+                                token_type: TokenType::IDENT,
+                                literal: Some("x".to_string()),
+                            },
+                            value: "x".to_string(),
+                        }),
+                        operator: "=".to_string(),
+                        right: Box::new(InfixExpression {
+                            token: Token {
+                                token_type: TokenType::PLUS,
+                                literal: Some("+".to_string()),
+                            },
+                            left: Box::new(Identifier {
+                                token: Token {
+                                    token_type: TokenType::IDENT,
+                                    literal: Some("x".to_string()),
+                                },
+                                value: "x".to_string(),
+                            }),
+                            operator: "+".to_string(),
+                            right: Box::new(IntegerLiteral {
+                                token: Token {
+                                    token_type: TokenType::INT,
+                                    literal: Some("1".to_string()),
+                                },
+                                value: 1,
+                            }),
+                        }),
+                    }),
+                })],
+            },
+        };
+
+        let program = Program {
+            statements: vec![
+                Box::new(let_stmt),
+                Box::new(ExpressionStatement {
+                    token: Token {
+                        token_type: TokenType::WHILE,
+                        literal: Some("while".to_string()),
+                    },
+                    expression: Box::new(while_expr),
+                }),
+            ],
+        };
+
+        let mut compiler = Compiler::new();
+        let (bytes, pool, _last) = compiler.compile_statements(&program);
+
+        let mut vm = crate::vm::VM::new(bytes, pool);
+
+        vm.run();
+
+        let reg = compiler.get_symbol("x").expect("symbol x should exist");
+        assert_eq!(vm.frames[0].registers[reg as usize], 5);
     }
 
     #[test]
