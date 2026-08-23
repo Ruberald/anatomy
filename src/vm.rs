@@ -137,6 +137,14 @@ impl VM {
                 self.remainder = (frame.registers[r1] % frame.registers[r2]) as u32;
             }
 
+            Opcode::MOD => {
+                let r1 = self.next_8_bits() as usize;
+                let r2 = self.next_8_bits() as usize;
+                let dest = self.next_8_bits() as usize;
+                let frame = self.frames.last_mut().unwrap();
+                frame.registers[dest] = frame.registers[r1] % frame.registers[r2];
+            }
+
             Opcode::JMP => {
                 let reg_idx = self.next_8_bits() as usize;
                 let frame = self.frames.last_mut().unwrap();

@@ -338,6 +338,13 @@ impl Compiler {
                     self.program.push(right);
                     self.program.push(dest);
                 }
+                "%" => {
+                    log::debug!("COMPILE INFIX '%' left={} right={}", left, right);
+                    self.program.push(Opcode::MOD as u8);
+                    self.program.push(left);
+                    self.program.push(right);
+                    self.program.push(dest);
+                }
                 "=" => {
                     if let Some(ident) =
                         infix.left.as_any().downcast_ref::<crate::ast::Identifier>()

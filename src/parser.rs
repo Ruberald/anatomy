@@ -92,6 +92,7 @@ impl Parser {
         p.register_infix(TokenType::MINUS, Parser::parse_infix_expression);
         p.register_infix(TokenType::ASTERISK, Parser::parse_infix_expression);
         p.register_infix(TokenType::SLASH, Parser::parse_infix_expression);
+        p.register_infix(TokenType::MODULO, Parser::parse_infix_expression);
         p.register_infix(TokenType::EQ, Parser::parse_infix_expression);
         p.register_infix(TokenType::NOT_EQ, Parser::parse_infix_expression);
         p.register_infix(TokenType::ASSIGN, Parser::parse_infix_expression);
@@ -522,6 +523,7 @@ fn token_precedence(token: &TokenType) -> Precedence {
         TokenType::LT | TokenType::GT => Precedence::LESSGREATER,
         TokenType::PLUS | TokenType::MINUS => Precedence::SUM,
         TokenType::SLASH | TokenType::ASTERISK => Precedence::PRODUCT,
+        TokenType::MODULO => Precedence::PRODUCT,
         TokenType::LPAREN => Precedence::CALL,
         _ => Precedence::LOWEST,
     }
