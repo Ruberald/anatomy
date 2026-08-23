@@ -44,7 +44,7 @@ impl Compiler {
         }
 
         // Ensure program halts when done
-        self.program.push(Opcode::HLT as u8);
+        self.emit(Opcode::HLT, &[]);
 
         log::debug!("next_register: {}", self.next_register);
         log::debug!("symbols: {:?}", self.symbols);
@@ -74,7 +74,7 @@ impl Compiler {
             }
         }
 
-        self.program.push(Opcode::HLT as u8);
+        self.emit(Opcode::HLT, &[]);
 
         log::debug!("next_register: {}", self.next_register);
         log::debug!("symbols: {:?}", self.symbols);
@@ -95,9 +95,71 @@ impl Compiler {
         }
 
         // Ensure program halts when done
-        self.program.push(Opcode::HLT as u8);
+        self.emit(Opcode::HLT, &[]);
 
         (self.program, self.constant_pool)
+    }
+
+    // =====================
+    // BYTECODE EMISSION
+    // =====================
+
+    /// Returns the current bytecode offset.
+    fn current_offset(&self) -> usize {
+        self.program.len()
+    }
+
+    /// Emits an opcode with the given operand bytes.
+    fn emit(&mut self, opcode: Opcode, operands: &[u8]) {
+        self.program.push(opcode as u8);
+        self.program.extend_from_slice(operands);
+    }
+
+    /// Emits a LOAD instruction (LOAD reg, index_hi, index_lo).
+    fn emit_load(&mut self, register: u8, constant_index: u16) {
+        self.emit(
+            Opcode::LOAD,
+            &[
+                register,
+                ((constant_index >> 8) & 0xFF) as u8,
+                (constant_index & 0xFF) as u8,
+            ],
+        );
+    }
+
+    /// Emits a LOAD_GLOBAL instruction (LOAD_GLOBAL reg, index_hi, index_lo).
+    fn emit_load_global(&mut self, register: u8, constant_index: u16) {
+        self.emit(
+            Opcode::LOAD_GLOBAL,
+            &[
+                register,
+                ((constant_index >> 8) & 0xFF) as u8,
+                (constant_index & 0xFF) as u8,
+            ],
+        );
+    }
+
+    /// Emits a forward jump with a placeholder in the constant pool.
+    /// Returns the constant pool index to be patched later via `patch_jump`.
+    fn emit_jump(&mut self, opcode: Opcode) -> usize {
+        let const_idx = self.reserve_constant();
+        let jump_reg = self.alloc_register();
+        self.emit_load(jump_reg, const_idx as u16);
+        self.emit(opcode, &[jump_reg]);
+        const_idx
+    }
+
+    /// Emits a backward/known-target jump to an absolute bytecode offset.
+    fn emit_jump_to(&mut self, opcode: Opcode, target_address: usize) {
+        let const_idx = self.intern_constant(target_address as i64);
+        let jump_reg = self.alloc_register();
+        self.emit_load(jump_reg, const_idx);
+        self.emit(opcode, &[jump_reg]);
+    }
+
+    /// Patches a previously emitted jump target in the constant pool.
+    fn patch_jump(&mut self, constant_index: usize, target_address: usize) {
+        self.constant_pool[constant_index] = target_address as i64;
     }
 
     fn alloc_register(&mut self) -> u8 {
@@ -181,7 +243,7 @@ impl Compiler {
             // R0 is the function return register.
             self.compile_expression_dest(&ret.return_value, Some(0));
 
-            self.program.push(Opcode::RET as u8);
+            self.emit(Opcode::RET, &[]);
 
             return Some(0);
         }
@@ -203,18 +265,7 @@ impl Compiler {
             return;
         }
 
-        let break_const_idx = self.reserve_constant();
-        let break_reg = self.alloc_register();
-
-        self.program.push(Opcode::LOAD as u8);
-        self.program.push(break_reg);
-
-        let idx_u16 = break_const_idx as u16;
-        self.program.push(((idx_u16 >> 8) & 0xFF) as u8);
-        self.program.push((idx_u16 & 0xFF) as u8);
-
-        self.program.push(Opcode::JMP as u8);
-        self.program.push(break_reg);
+        let break_const_idx = self.emit_jump(Opcode::JMP);
 
         if let Some(breaks) = self.loop_break_targets.last_mut() {
             breaks.push(break_const_idx);
@@ -237,10 +288,7 @@ impl Compiler {
             };
             // LOAD reg constant_pool_index
             let index = self.intern_constant(int_lit.value);
-            self.program.push(Opcode::LOAD as u8);
-            self.program.push(reg);
-            self.program.push(((index >> 8) & 0xFF) as u8);
-            self.program.push((index & 0xFF) as u8);
+            self.emit_load(reg, index);
             return reg;
         }
 
@@ -252,10 +300,7 @@ impl Compiler {
             };
             let imm: u16 = if bool_lit.value { 1 } else { 0 };
             let index = self.intern_constant(imm as i64);
-            self.program.push(Opcode::LOAD as u8);
-            self.program.push(reg);
-            self.program.push(((index >> 8) & 0xFF) as u8);
-            self.program.push((index & 0xFF) as u8);
+            self.emit_load(reg, index);
             return reg;
         }
 
@@ -279,10 +324,7 @@ impl Compiler {
                 self.alloc_register()
             };
             let zero_idx = self.intern_constant(0);
-            self.program.push(Opcode::LOAD as u8);
-            self.program.push(reg);
-            self.program.push(((zero_idx >> 8) & 0xFF) as u8);
-            self.program.push((zero_idx & 0xFF) as u8);
+            self.emit_load(reg, zero_idx);
             return reg;
         }
 
@@ -296,10 +338,7 @@ impl Compiler {
                     self.alloc_register()
                 };
                 let zero_idx = self.intern_constant(0);
-                self.program.push(Opcode::LOAD as u8);
-                self.program.push(zero_reg);
-                self.program.push(((zero_idx >> 8) & 0xFF) as u8);
-                self.program.push((zero_idx & 0xFF) as u8);
+                self.emit_load(zero_reg, zero_idx);
 
                 let dest = if let Some(d) = into {
                     d
@@ -307,10 +346,7 @@ impl Compiler {
                     self.alloc_register()
                 };
                 // SUB zero_reg, right_reg, dest
-                self.program.push(Opcode::SUB as u8);
-                self.program.push(zero_reg);
-                self.program.push(right_reg);
-                self.program.push(dest);
+                self.emit(Opcode::SUB, &[zero_reg, right_reg, dest]);
                 return dest;
             }
             // fallback: return right
@@ -344,38 +380,23 @@ impl Compiler {
             match infix.operator.as_str() {
                 "+" => {
                     log::debug!("COMPILE INFIX '+' left={} right={}", left, right);
-                    self.program.push(Opcode::ADD as u8);
-                    self.program.push(left);
-                    self.program.push(right);
-                    self.program.push(dest);
+                    self.emit(Opcode::ADD, &[left, right, dest]);
                 }
                 "-" => {
                     log::debug!("COMPILE INFIX '-' left={} right={}", left, right);
-                    self.program.push(Opcode::SUB as u8);
-                    self.program.push(left);
-                    self.program.push(right);
-                    self.program.push(dest);
+                    self.emit(Opcode::SUB, &[left, right, dest]);
                 }
                 "*" => {
                     log::debug!("COMPILE INFIX '*' left={} right={}", left, right);
-                    self.program.push(Opcode::MUL as u8);
-                    self.program.push(left);
-                    self.program.push(right);
-                    self.program.push(dest);
+                    self.emit(Opcode::MUL, &[left, right, dest]);
                 }
                 "/" => {
                     log::debug!("COMPILE INFIX '/' left={} right={}", left, right);
-                    self.program.push(Opcode::DIV as u8);
-                    self.program.push(left);
-                    self.program.push(right);
-                    self.program.push(dest);
+                    self.emit(Opcode::DIV, &[left, right, dest]);
                 }
                 "%" => {
                     log::debug!("COMPILE INFIX '%' left={} right={}", left, right);
-                    self.program.push(Opcode::MOD as u8);
-                    self.program.push(left);
-                    self.program.push(right);
-                    self.program.push(dest);
+                    self.emit(Opcode::MOD, &[left, right, dest]);
                 }
                 "=" => {
                     if let Some(ident) =
@@ -387,9 +408,7 @@ impl Compiler {
                             let src = self.compile_expression_dest(&infix.right, None);
 
                             if src != dest {
-                                self.program.push(Opcode::MOV as u8);
-                                self.program.push(src);
-                                self.program.push(dest);
+                                self.emit(Opcode::MOV, &[src, dest]);
                             }
 
                             return dest;
@@ -408,10 +427,7 @@ impl Compiler {
                         "<=" => Opcode::LTQ,
                         _ => Opcode::IGL,
                     };
-                    self.program.push(opcode as u8);
-                    self.program.push(left);
-                    self.program.push(right);
-                    self.program.push(0);
+                    self.emit(opcode, &[left, right, 0]);
                     return dest;
                 }
                 _ => {
@@ -434,59 +450,23 @@ impl Compiler {
                 .map(|inf| matches!(inf.operator.as_str(), "==" | "!=" | ">" | "<" | ">=" | "<="))
                 .unwrap_or(false);
 
-            // Placeholder index for the alternative target; will be set inside
-            // each branch so we can backpatch after compiling consequence/alt.
-            let alt_const_idx: usize = self.reserve_constant();
-
-            let alt_reg = self.alloc_register();
-
-            if is_comparison {
+            let alt_const_idx = if is_comparison {
                 // compile the comparison which will set equal_flag
                 let _ = self.compile_expression_dest(&if_expr.condition, None);
-
-                // Load the address of the alternative.
-                self.program.push(Opcode::LOAD as u8);
-                self.program.push(alt_reg);
-
-                let alt_idx_u16 = alt_const_idx as u16;
-                self.program.push(((alt_idx_u16 >> 8) & 0xFF) as u8);
-                self.program.push((alt_idx_u16 & 0xFF) as u8);
-
-                // For a comparison, equal_flag == true means condition is true.
-                // We want to jump to the alternative when condition is false
-                // (i.e., equal_flag == false), so emit JNEQ (jump if not equal).
-                self.program.push(Opcode::JNEQ as u8);
-                self.program.push(alt_reg);
+                self.emit_jump(Opcode::JNEQ)
             } else {
                 // Non-comparison: evaluate into a register and compare to zero.
                 let cond_reg = self.compile_expression_dest(&if_expr.condition, None);
 
-                // load zero constant into a register for comparison
-                let zero_idx = self.intern_constant(0) as u16;
+                let zero_idx = self.intern_constant(0);
                 let zero_reg = self.alloc_register();
-
-                self.program.push(Opcode::LOAD as u8);
-                self.program.push(zero_reg);
-                self.program.push(((zero_idx >> 8) & 0xFF) as u8);
-                self.program.push((zero_idx & 0xFF) as u8);
+                self.emit_load(zero_reg, zero_idx);
 
                 // emit EQ cond_reg, zero_reg -> sets equal_flag when condition == 0
-                self.program.push(Opcode::EQ as u8);
-                self.program.push(cond_reg);
-                self.program.push(zero_reg);
-                self.program.push(0); // padding
+                self.emit(Opcode::EQ, &[cond_reg, zero_reg, 0]);
 
-                // JEQ alt_reg -> if condition == 0 jump to alternative
-                self.program.push(Opcode::LOAD as u8);
-                self.program.push(alt_reg);
-
-                let alt_idx_u16 = alt_const_idx as u16;
-                self.program.push(((alt_idx_u16 >> 8) & 0xFF) as u8);
-                self.program.push((alt_idx_u16 & 0xFF) as u8);
-
-                self.program.push(Opcode::JEQ as u8);
-                self.program.push(alt_reg);
-            }
+                self.emit_jump(Opcode::JEQ)
+            };
 
             // result register: if a destination is requested, use it; otherwise allocate
             let dest = if let Some(d) = into {
@@ -520,25 +500,13 @@ impl Compiler {
             }
 
             // After the consequence, skip over the alternative.
-            let after_const_idx = self.reserve_constant();
-            let after_reg = self.alloc_register();
-
-            self.program.push(Opcode::LOAD as u8);
-            self.program.push(after_reg);
-
-            let after_idx_u16 = after_const_idx as u16;
-            self.program.push(((after_idx_u16 >> 8) & 0xFF) as u8);
-            self.program.push((after_idx_u16 & 0xFF) as u8);
-
-            // unconditional jump to after-alternative
-            self.program.push(Opcode::JMP as u8);
-            self.program.push(after_reg);
+            let after_const_idx = self.emit_jump(Opcode::JMP);
 
             // alternative start position
-            let alt_start = self.program.len();
+            let alt_start = self.current_offset();
 
             // Patch the condition's false jump to the beginning of the alternative.
-            self.constant_pool[alt_const_idx] = alt_start as i64;
+            self.patch_jump(alt_const_idx, alt_start);
 
             if let Some(alternative) = &if_expr.alternative {
                 // If the alternative is another IfExpression, this is an `else if`.
@@ -559,21 +527,20 @@ impl Compiler {
                     // alternative's symbol changes to the parent; otherwise
                     // isolate them so branch-local lets don't leak.
                     let alternative_commit = matches!(const_condition, Some(false));
-
                     self.compile_block(alt_block, alternative_commit, dest);
                 }
             }
 
-            let after_alt = self.program.len();
+            let after_alt = self.current_offset();
 
             // Patch the unconditional jump after the consequence.
-            self.constant_pool[after_const_idx] = after_alt as i64;
+            self.patch_jump(after_const_idx, after_alt);
 
             return dest;
         }
 
         if let Some(while_expr) = expr.as_any().downcast_ref::<WhileExpression>() {
-            let cond_start = self.program.len();
+            let cond_start = self.current_offset();
 
             let is_comparison = while_expr
                 .condition
@@ -582,48 +549,20 @@ impl Compiler {
                 .map(|inf| matches!(inf.operator.as_str(), "==" | "!=" | ">" | "<" | ">=" | "<="))
                 .unwrap_or(false);
 
-            let end_const_idx = self.reserve_constant();
-            let end_reg = self.alloc_register();
-
-            if is_comparison {
+            let end_const_idx = if is_comparison {
                 // Compile condition. Comparison sets equal_flag.
                 self.compile_expression_dest(&while_expr.condition, None);
-
-                self.program.push(Opcode::LOAD as u8);
-                self.program.push(end_reg);
-
-                let end_idx = end_const_idx as u16;
-                self.program.push((end_idx >> 8) as u8);
-                self.program.push(end_idx as u8);
-
-                self.program.push(Opcode::JNEQ as u8);
-                self.program.push(end_reg);
+                self.emit_jump(Opcode::JNEQ)
             } else {
                 let cond_reg = self.compile_expression_dest(&while_expr.condition, None);
 
-                let zero_idx = self.intern_constant(0) as u16;
+                let zero_idx = self.intern_constant(0);
                 let zero_reg = self.alloc_register();
+                self.emit_load(zero_reg, zero_idx);
 
-                self.program.push(Opcode::LOAD as u8);
-                self.program.push(zero_reg);
-                self.program.push(((zero_idx >> 8) & 0xFF) as u8);
-                self.program.push((zero_idx & 0xFF) as u8);
-
-                self.program.push(Opcode::EQ as u8);
-                self.program.push(cond_reg);
-                self.program.push(zero_reg);
-                self.program.push(0);
-
-                self.program.push(Opcode::LOAD as u8);
-                self.program.push(end_reg);
-
-                let end_idx = end_const_idx as u16;
-                self.program.push((end_idx >> 8) as u8);
-                self.program.push(end_idx as u8);
-
-                self.program.push(Opcode::JEQ as u8);
-                self.program.push(end_reg);
-            }
+                self.emit(Opcode::EQ, &[cond_reg, zero_reg, 0]);
+                self.emit_jump(Opcode::JEQ)
+            };
 
             self.loop_break_targets.push(vec![]);
 
@@ -636,24 +575,13 @@ impl Compiler {
             let break_targets = self.loop_break_targets.pop().unwrap_or_default();
 
             // Jump back to condition.
-            let cond_start_const_idx = self.intern_constant(cond_start as i64);
-            let cond_start_reg = self.alloc_register();
-
-            self.program.push(Opcode::LOAD as u8);
-            self.program.push(cond_start_reg);
-
-            let idx = cond_start_const_idx as u16;
-            self.program.push((idx >> 8) as u8);
-            self.program.push(idx as u8);
-
-            self.program.push(Opcode::JMP as u8);
-            self.program.push(cond_start_reg);
+            self.emit_jump_to(Opcode::JMP, cond_start);
 
             // Patch end address and break addresses.
-            let after_loop = self.program.len();
-            self.constant_pool[end_const_idx] = after_loop as i64;
+            let after_loop = self.current_offset();
+            self.patch_jump(end_const_idx, after_loop);
             for break_idx in break_targets {
-                self.constant_pool[break_idx] = after_loop as i64;
+                self.patch_jump(break_idx, after_loop);
             }
 
             // while evaluates to 0.
@@ -664,36 +592,17 @@ impl Compiler {
             };
 
             let zero_idx = self.intern_constant(0);
-
-            self.program.push(Opcode::LOAD as u8);
-            self.program.push(result_reg);
-
-            let zero_idx = zero_idx as u16;
-            self.program.push((zero_idx >> 8) as u8);
-            self.program.push(zero_idx as u8);
+            self.emit_load(result_reg, zero_idx);
 
             return result_reg;
         }
 
         if let Some(func_lit) = expr.as_any().downcast_ref::<FunctionLiteral>() {
             // Reserve a constant for the address immediately after the function.
-            let after_func_const_idx = self.reserve_constant();
-
-            // Register used by JMP to hold the address after the function.
-            let jump_after_func_reg = self.alloc_register();
-
-            // Skip over the function body when executing the main program.
-            self.program.push(Opcode::LOAD as u8);
-            self.program.push(jump_after_func_reg);
-            self.program
-                .push(((after_func_const_idx >> 8) & 0xFF) as u8);
-            self.program.push((after_func_const_idx & 0xFF) as u8);
-
-            self.program.push(Opcode::JMP as u8);
-            self.program.push(jump_after_func_reg);
+            let after_func_const_idx = self.emit_jump(Opcode::JMP);
 
             // Everything from here until RET is the function.
-            let func_address = self.program.len();
+            let func_address = self.current_offset();
 
             // Function parameters live in the new call frame.
             // For now: argument 0 -> R0, argument 1 -> R1, etc.
@@ -712,14 +621,14 @@ impl Compiler {
                 self.compile_statement(stmt);
             }
 
-            self.program.push(Opcode::RET as u8);
+            self.emit(Opcode::RET, &[]);
 
             // Function compilation is finished. Everything after this is normal
             // main-program code again.
-            let after_func = self.program.len();
+            let after_func = self.current_offset();
 
             // Patch the jump target.
-            self.constant_pool[after_func_const_idx] = after_func as i64;
+            self.patch_jump(after_func_const_idx, after_func);
 
             // Restore the surrounding symbol scope.
             self.symbols = saved_symbols;
@@ -735,10 +644,7 @@ impl Compiler {
                 self.alloc_global_register()
             };
 
-            self.program.push(Opcode::LOAD_GLOBAL as u8);
-            self.program.push(global_reg);
-            self.program.push(((func_idx >> 8) & 0xFF) as u8);
-            self.program.push((func_idx & 0xFF) as u8);
+            self.emit_load_global(global_reg, func_idx);
 
             return global_reg;
         }
@@ -768,26 +674,18 @@ impl Compiler {
             // [argument count]
             // [argument registers...]
             // [return register]
-            self.program.push(Opcode::CALL as u8);
-            self.program.push(func_reg);
-            self.program.push(arg_regs.len() as u8);
-
-            for arg_reg in arg_regs {
-                self.program.push(arg_reg);
-            }
-
-            self.program.push(return_reg);
+            let mut call_bytes = vec![func_reg, arg_regs.len() as u8];
+            call_bytes.extend(arg_regs);
+            call_bytes.push(return_reg);
+            self.emit(Opcode::CALL, &call_bytes);
 
             return return_reg;
         }
 
         // Fallback: allocate a register with 0.
         let reg = self.alloc_register();
-        self.program.push(Opcode::LOAD as u8);
-        self.program.push(reg);
         let zero_idx = self.intern_constant(0);
-        self.program.push(((zero_idx >> 8) & 0xFF) as u8);
-        self.program.push((zero_idx & 0xFF) as u8);
+        self.emit_load(reg, zero_idx);
         reg
     }
 
