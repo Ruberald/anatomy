@@ -16,6 +16,7 @@ pub struct Compiler {
     globals: HashMap<String, u8>,
 
     pub constant_pool: Vec<i64>,
+    loop_break_targets: Vec<Vec<usize>>,
 }
 
 impl Compiler {
@@ -27,10 +28,12 @@ impl Compiler {
             next_global_register: 0,
             globals: HashMap::new(),
             constant_pool: vec![],
+            loop_break_targets: vec![],
         }
     }
     pub fn compile_statements(&mut self, program: &Program) -> (Vec<u8>, Vec<i64>, Option<u8>) {
         self.program.clear();
+        self.loop_break_targets.clear();
 
         let mut last_expr_reg: Option<u8> = None;
         for stmt in &program.statements {
@@ -183,10 +186,39 @@ impl Compiler {
             return Some(0);
         }
 
+        if let Some(_break_stmt) = stmt.as_any().downcast_ref::<BreakStatement>() {
+            self.compile_break();
+            return None;
+        }
+
         if let Some(_block) = stmt.as_any().downcast_ref::<BlockStatement>() {
             // Not implemented yet; no-op
         }
         None
+    }
+
+    fn compile_break(&mut self) {
+        if self.loop_break_targets.is_empty() {
+            log::warn!("break statement outside of loop");
+            return;
+        }
+
+        let break_const_idx = self.reserve_constant();
+        let break_reg = self.alloc_register();
+
+        self.program.push(Opcode::LOAD as u8);
+        self.program.push(break_reg);
+
+        let idx_u16 = break_const_idx as u16;
+        self.program.push(((idx_u16 >> 8) & 0xFF) as u8);
+        self.program.push((idx_u16 & 0xFF) as u8);
+
+        self.program.push(Opcode::JMP as u8);
+        self.program.push(break_reg);
+
+        if let Some(breaks) = self.loop_break_targets.last_mut() {
+            breaks.push(break_const_idx);
+        }
     }
 
     /// Compile an expression and return the register index holding the result.
@@ -543,29 +575,65 @@ impl Compiler {
         if let Some(while_expr) = expr.as_any().downcast_ref::<WhileExpression>() {
             let cond_start = self.program.len();
 
-            // Compile condition.
-            // Comparison sets equal_flag.
-            self.compile_expression_dest(&while_expr.condition, None);
+            let is_comparison = while_expr
+                .condition
+                .as_any()
+                .downcast_ref::<InfixExpression>()
+                .map(|inf| matches!(inf.operator.as_str(), "==" | "!=" | ">" | "<" | ">=" | "<="))
+                .unwrap_or(false);
 
-            // Reserve destination.
             let end_const_idx = self.reserve_constant();
             let end_reg = self.alloc_register();
 
-            self.program.push(Opcode::LOAD as u8);
-            self.program.push(end_reg);
+            if is_comparison {
+                // Compile condition. Comparison sets equal_flag.
+                self.compile_expression_dest(&while_expr.condition, None);
 
-            let end_idx = end_const_idx as u16;
-            self.program.push((end_idx >> 8) as u8);
-            self.program.push(end_idx as u8);
+                self.program.push(Opcode::LOAD as u8);
+                self.program.push(end_reg);
 
-            self.program.push(Opcode::JNEQ as u8);
-            self.program.push(end_reg);
+                let end_idx = end_const_idx as u16;
+                self.program.push((end_idx >> 8) as u8);
+                self.program.push(end_idx as u8);
+
+                self.program.push(Opcode::JNEQ as u8);
+                self.program.push(end_reg);
+            } else {
+                let cond_reg = self.compile_expression_dest(&while_expr.condition, None);
+
+                let zero_idx = self.intern_constant(0) as u16;
+                let zero_reg = self.alloc_register();
+
+                self.program.push(Opcode::LOAD as u8);
+                self.program.push(zero_reg);
+                self.program.push(((zero_idx >> 8) & 0xFF) as u8);
+                self.program.push((zero_idx & 0xFF) as u8);
+
+                self.program.push(Opcode::EQ as u8);
+                self.program.push(cond_reg);
+                self.program.push(zero_reg);
+                self.program.push(0);
+
+                self.program.push(Opcode::LOAD as u8);
+                self.program.push(end_reg);
+
+                let end_idx = end_const_idx as u16;
+                self.program.push((end_idx >> 8) as u8);
+                self.program.push(end_idx as u8);
+
+                self.program.push(Opcode::JEQ as u8);
+                self.program.push(end_reg);
+            }
+
+            self.loop_break_targets.push(vec![]);
 
             // Body.
             if !while_expr.body.statements.is_empty() {
                 let body_dest = self.alloc_register();
                 self.compile_block(&while_expr.body, false, body_dest);
             }
+
+            let break_targets = self.loop_break_targets.pop().unwrap_or_default();
 
             // Jump back to condition.
             let cond_start_const_idx = self.intern_constant(cond_start as i64);
@@ -581,9 +649,12 @@ impl Compiler {
             self.program.push(Opcode::JMP as u8);
             self.program.push(cond_start_reg);
 
-            // Patch end address.
+            // Patch end address and break addresses.
             let after_loop = self.program.len();
             self.constant_pool[end_const_idx] = after_loop as i64;
+            for break_idx in break_targets {
+                self.constant_pool[break_idx] = after_loop as i64;
+            }
 
             // while evaluates to 0.
             let result_reg = if let Some(d) = into {
@@ -1817,5 +1888,126 @@ mod tests {
             vm.frames[0].registers[result_reg as usize], 30,
             "add(10, 20) should return 30"
         );
+    }
+
+    #[test]
+    fn test_compile_while_break_runtime() {
+        let input = r#"
+        let x = 0;
+        while (x < 10) {
+            if (x == 5) {
+                break;
+            }
+            x = x + 1;
+        }
+        "#;
+
+        let lexer = crate::lexer::Lexer::new(input.to_string());
+        let mut parser = crate::parser::Parser::new(lexer);
+        let program = parser.parse_program();
+        crate::parser::check_parser_errors(&parser);
+
+        let mut compiler = Compiler::new();
+        let (bytes, pool, _last) = compiler.compile_statements(&program);
+
+        let mut vm = crate::vm::VM::new(bytes, pool);
+        vm.run();
+
+        let reg = compiler.get_symbol("x").expect("symbol x should exist");
+        assert_eq!(vm.frames[0].registers[reg as usize], 5);
+    }
+
+    #[test]
+    fn test_compile_while_true_break_runtime() {
+        let input = r#"
+        let x = 0;
+        while (true) {
+            x = x + 1;
+            if (x == 7) {
+                break;
+            }
+        }
+        "#;
+
+        let lexer = crate::lexer::Lexer::new(input.to_string());
+        let mut parser = crate::parser::Parser::new(lexer);
+        let program = parser.parse_program();
+        crate::parser::check_parser_errors(&parser);
+
+        let mut compiler = Compiler::new();
+        let (bytes, pool, _last) = compiler.compile_statements(&program);
+
+        let mut vm = crate::vm::VM::new(bytes, pool);
+        vm.run();
+
+        let reg = compiler.get_symbol("x").expect("symbol x should exist");
+        assert_eq!(vm.frames[0].registers[reg as usize], 7);
+    }
+
+    #[test]
+    fn test_compile_nested_while_break_runtime() {
+        let input = r#"
+        let i = 0;
+        let j = 0;
+        while (i < 3) {
+            j = 0;
+            while (j < 5) {
+                if (j == 2) {
+                    break;
+                }
+                j = j + 1;
+            }
+            i = i + 1;
+        }
+        "#;
+
+        let lexer = crate::lexer::Lexer::new(input.to_string());
+        let mut parser = crate::parser::Parser::new(lexer);
+        let program = parser.parse_program();
+        crate::parser::check_parser_errors(&parser);
+
+        let mut compiler = Compiler::new();
+        let (bytes, pool, _last) = compiler.compile_statements(&program);
+
+        let mut vm = crate::vm::VM::new(bytes, pool);
+        vm.run();
+
+        let reg_i = compiler.get_symbol("i").expect("symbol i should exist");
+        let reg_j = compiler.get_symbol("j").expect("symbol j should exist");
+        assert_eq!(vm.frames[0].registers[reg_i as usize], 3);
+        assert_eq!(vm.frames[0].registers[reg_j as usize], 2);
+    }
+
+    #[test]
+    fn test_compile_while_multiple_breaks_runtime() {
+        let input = r#"
+        let x = 0;
+        let flag = 1;
+        while (x < 100) {
+            x = x + 1;
+            if (flag == 1) {
+                if (x == 3) {
+                    break;
+                }
+            }
+            if (x == 10) {
+                break;
+            }
+        }
+        "#;
+
+        let lexer = crate::lexer::Lexer::new(input.to_string());
+        let mut parser = crate::parser::Parser::new(lexer);
+        let program = parser.parse_program();
+        crate::parser::check_parser_errors(&parser);
+
+        let mut compiler = Compiler::new();
+        let (bytes, pool, _last) = compiler.compile_statements(&program);
+
+        let mut vm = crate::vm::VM::new(bytes, pool);
+        vm.run();
+
+        let reg = compiler.get_symbol("x").expect("symbol x should exist");
+        assert_eq!(vm.frames[0].registers[reg as usize], 3);
     }
 }

@@ -111,6 +111,28 @@ impl Node for ReturnStatement {
     }
 }
 
+pub struct BreakStatement {
+    pub token: Token, // the 'break' token
+}
+
+impl Statement for BreakStatement {}
+impl Node for BreakStatement {
+    fn token_type(&self) -> TokenType {
+        self.token.token_type.clone()
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn string(&self) -> String {
+        let mut out = String::new();
+        out.push_str(&self.token.token_type.to_string());
+        out.push(';');
+        out
+    }
+}
+
 pub struct BlockStatement {
     pub token: Token, // the { token
     pub statements: Vec<Box<dyn Statement>>,
@@ -395,4 +417,16 @@ mod tests {
         };
         assert_eq!(let_stmt.string(), "let myVar = anotherVar;");
     }
+
+    #[test]
+    fn test_break_statement_string() {
+        let break_stmt = BreakStatement {
+            token: Token {
+                token_type: TokenType::BREAK,
+                literal: Some("break".to_string()),
+            },
+        };
+        assert_eq!(break_stmt.string(), "break;");
+    }
 }
+

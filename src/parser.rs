@@ -128,6 +128,7 @@ impl Parser {
         match self.cur_token.token_type {
             TokenType::LET => self.parse_let_statement(),
             TokenType::RETURN => self.parse_return_statement(),
+            TokenType::BREAK => self.parse_break_statement(),
             _ => self.parse_expression_statement(),
         }
     }
@@ -172,6 +173,16 @@ impl Parser {
             token,
             return_value,
         }))
+    }
+
+    fn parse_break_statement(&mut self) -> Option<Box<dyn Statement>> {
+        let token = self.cur_token.clone();
+
+        if self.peek_token.token_type == TokenType::SEMICOLON {
+            self.next_token();
+        }
+
+        Some(Box::new(BreakStatement { token }))
     }
 
     fn parse_expression_statement(&mut self) -> Option<Box<dyn Statement>> {
@@ -1248,4 +1259,61 @@ mod tests {
             .expect("Expected Identifier on nested right");
         assert_eq!(right_right.value, "c");
     }
+
+    #[test]
+    fn test_break_statement_parsing() {
+        let input = "break; break;";
+        let lexer = Lexer::new(input.to_string());
+        let mut parser = Parser::new(lexer);
+        let program = parser.parse_program();
+        check_parser_errors(&parser);
+
+        assert_eq!(program.statements.len(), 2);
+        for stmt in &program.statements {
+            let break_stmt = stmt
+                .as_any()
+                .downcast_ref::<BreakStatement>()
+                .expect("Expected BreakStatement");
+            assert_eq!(break_stmt.token_type(), TokenType::BREAK);
+        }
+    }
+
+    #[test]
+    fn test_while_with_break_parsing() {
+        let input = "while (x < 10) { if (x == 5) { break; } x = x + 1; }";
+        let lexer = Lexer::new(input.to_string());
+        let mut parser = Parser::new(lexer);
+        let program = parser.parse_program();
+        check_parser_errors(&parser);
+
+        assert_eq!(program.statements.len(), 1);
+        let expr_stmt = program.statements[0]
+            .as_any()
+            .downcast_ref::<ExpressionStatement>()
+            .expect("Expected ExpressionStatement");
+        let while_expr = expr_stmt
+            .expression
+            .as_any()
+            .downcast_ref::<WhileExpression>()
+            .expect("Expected WhileExpression");
+        assert_eq!(while_expr.body.statements.len(), 2);
+
+        let if_stmt = while_expr.body.statements[0]
+            .as_any()
+            .downcast_ref::<ExpressionStatement>()
+            .expect("Expected ExpressionStatement");
+        let if_expr = if_stmt
+            .expression
+            .as_any()
+            .downcast_ref::<IfExpression>()
+            .expect("Expected IfExpression");
+        assert_eq!(if_expr.consequence.statements.len(), 1);
+        assert!(
+            if_expr.consequence.statements[0]
+                .as_any()
+                .downcast_ref::<BreakStatement>()
+                .is_some()
+        );
+    }
 }
+

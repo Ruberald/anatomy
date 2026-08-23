@@ -1,10 +1,11 @@
-let n = 1337;
+let n = 99;
 let i = 2;
 let prime = 1;
 
-while (i < n) {
+while (i < n / 2) {
     if (n % i == 0) {
         prime = 0;
+        break;
     }
 
     i = i + 1;
