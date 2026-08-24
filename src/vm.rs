@@ -166,70 +166,73 @@ impl VM {
             Opcode::EQ => {
                 let r1 = self.next_8_bits() as usize;
                 let r2 = self.next_8_bits() as usize;
-                // padding byte (VM design quirk)
-                let _ = self.next_8_bits();
+                let dest = self.next_8_bits() as usize;
                 let frame = self.frames.last_mut().unwrap();
                 let op1 = frame.registers[r1];
                 let op2 = frame.registers[r2];
 
-                log::debug!("{op1} == {op2}");
-
                 self.equal_flag = op1 == op2;
+                frame.registers[dest] = if self.equal_flag { 1 } else { 0 };
             }
 
             Opcode::NEQ => {
                 let r1 = self.next_8_bits() as usize;
                 let r2 = self.next_8_bits() as usize;
-                let _ = self.next_8_bits();
+                let dest = self.next_8_bits() as usize;
                 let frame = self.frames.last_mut().unwrap();
                 let op1 = frame.registers[r1];
                 let op2 = frame.registers[r2];
 
                 self.equal_flag = op1 != op2;
+                frame.registers[dest] = if self.equal_flag { 1 } else { 0 };
             }
 
             Opcode::GT => {
                 let r1 = self.next_8_bits() as usize;
                 let r2 = self.next_8_bits() as usize;
-                let _ = self.next_8_bits();
+                let dest = self.next_8_bits() as usize;
                 let frame = self.frames.last_mut().unwrap();
                 let op1 = frame.registers[r1];
                 let op2 = frame.registers[r2];
 
                 self.equal_flag = op1 > op2;
+                frame.registers[dest] = if self.equal_flag { 1 } else { 0 };
             }
 
             Opcode::GTQ => {
                 let r1 = self.next_8_bits() as usize;
                 let r2 = self.next_8_bits() as usize;
-                let _ = self.next_8_bits();
+                let dest = self.next_8_bits() as usize;
                 let frame = self.frames.last_mut().unwrap();
                 let op1 = frame.registers[r1];
                 let op2 = frame.registers[r2];
 
                 self.equal_flag = op1 >= op2;
+                frame.registers[dest] = if self.equal_flag { 1 } else { 0 };
             }
 
             Opcode::LT => {
                 let r1 = self.next_8_bits() as usize;
                 let r2 = self.next_8_bits() as usize;
-                let _ = self.next_8_bits();
+                let dest = self.next_8_bits() as usize;
                 let frame = self.frames.last_mut().unwrap();
                 let op1 = frame.registers[r1];
                 let op2 = frame.registers[r2];
 
                 self.equal_flag = op1 < op2;
+                frame.registers[dest] = if self.equal_flag { 1 } else { 0 };
             }
 
             Opcode::LTQ => {
                 let r1 = self.next_8_bits() as usize;
                 let r2 = self.next_8_bits() as usize;
-                let _ = self.next_8_bits();
+                let dest = self.next_8_bits() as usize;
                 let frame = self.frames.last_mut().unwrap();
                 let op1 = frame.registers[r1];
                 let op2 = frame.registers[r2];
 
                 self.equal_flag = op1 <= op2;
+                frame.registers[dest] = if self.equal_flag { 1 } else { 0 };
             }
 
             Opcode::JEQ => {

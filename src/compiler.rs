@@ -427,7 +427,7 @@ impl Compiler {
                         "<=" => Opcode::LTQ,
                         _ => Opcode::IGL,
                     };
-                    self.emit(opcode, &[left, right, 0]);
+                    self.emit(opcode, &[left, right, dest]);
                     return dest;
                 }
                 _ => {
@@ -450,6 +450,13 @@ impl Compiler {
                 .map(|inf| matches!(inf.operator.as_str(), "==" | "!=" | ">" | "<" | ">=" | "<="))
                 .unwrap_or(false);
 
+            // result register: if a destination is requested, use it; otherwise allocate
+            let dest = if let Some(d) = into {
+                d
+            } else {
+                self.alloc_register()
+            };
+
             let alt_const_idx = if is_comparison {
                 // compile the comparison which will set equal_flag
                 let _ = self.compile_expression_dest(&if_expr.condition, None);
@@ -463,16 +470,9 @@ impl Compiler {
                 self.emit_load(zero_reg, zero_idx);
 
                 // emit EQ cond_reg, zero_reg -> sets equal_flag when condition == 0
-                self.emit(Opcode::EQ, &[cond_reg, zero_reg, 0]);
+                self.emit(Opcode::EQ, &[cond_reg, zero_reg, dest]);
 
                 self.emit_jump(Opcode::JEQ)
-            };
-
-            // result register: if a destination is requested, use it; otherwise allocate
-            let dest = if let Some(d) = into {
-                d
-            } else {
-                self.alloc_register()
             };
 
             // Determine if the condition is a compile-time boolean literal.
@@ -549,6 +549,13 @@ impl Compiler {
                 .map(|inf| matches!(inf.operator.as_str(), "==" | "!=" | ">" | "<" | ">=" | "<="))
                 .unwrap_or(false);
 
+            // while evaluates to 0.
+            let result_reg = if let Some(d) = into {
+                d
+            } else {
+                self.alloc_register()
+            };
+
             let end_const_idx = if is_comparison {
                 // Compile condition. Comparison sets equal_flag.
                 self.compile_expression_dest(&while_expr.condition, None);
@@ -560,7 +567,7 @@ impl Compiler {
                 let zero_reg = self.alloc_register();
                 self.emit_load(zero_reg, zero_idx);
 
-                self.emit(Opcode::EQ, &[cond_reg, zero_reg, 0]);
+                self.emit(Opcode::EQ, &[cond_reg, zero_reg, result_reg]);
                 self.emit_jump(Opcode::JEQ)
             };
 
@@ -583,13 +590,6 @@ impl Compiler {
             for break_idx in break_targets {
                 self.patch_jump(break_idx, after_loop);
             }
-
-            // while evaluates to 0.
-            let result_reg = if let Some(d) = into {
-                d
-            } else {
-                self.alloc_register()
-            };
 
             let zero_idx = self.intern_constant(0);
             self.emit_load(result_reg, zero_idx);

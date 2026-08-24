@@ -572,15 +572,42 @@ mod tests {
         let mut lexer = Lexer::new(input);
 
         let expected_tokens = vec![
-            Token { token_type: TokenType::WHILE, literal: None },
-            Token { token_type: TokenType::LPAREN, literal: None },
-            Token { token_type: TokenType::TRUE, literal: None },
-            Token { token_type: TokenType::RPAREN, literal: None },
-            Token { token_type: TokenType::LBRACE, literal: None },
-            Token { token_type: TokenType::BREAK, literal: None },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
-            Token { token_type: TokenType::RBRACE, literal: None },
-            Token { token_type: TokenType::EOF, literal: None },
+            Token {
+                token_type: TokenType::WHILE,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::LPAREN,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::TRUE,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::RPAREN,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::LBRACE,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::BREAK,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::SEMICOLON,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::RBRACE,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::EOF,
+                literal: None,
+            },
         ];
 
         for expected in expected_tokens {
@@ -595,11 +622,26 @@ mod tests {
         let mut lexer = Lexer::new(input);
 
         let expected_tokens = vec![
-            Token { token_type: TokenType::ILLEGAL, literal: Some("@".to_string()) },
-            Token { token_type: TokenType::ILLEGAL, literal: Some("#".to_string()) },
-            Token { token_type: TokenType::ILLEGAL, literal: Some("$".to_string()) },
-            Token { token_type: TokenType::ILLEGAL, literal: Some("~".to_string()) },
-            Token { token_type: TokenType::EOF, literal: None },
+            Token {
+                token_type: TokenType::ILLEGAL,
+                literal: Some("@".to_string()),
+            },
+            Token {
+                token_type: TokenType::ILLEGAL,
+                literal: Some("#".to_string()),
+            },
+            Token {
+                token_type: TokenType::ILLEGAL,
+                literal: Some("$".to_string()),
+            },
+            Token {
+                token_type: TokenType::ILLEGAL,
+                literal: Some("~".to_string()),
+            },
+            Token {
+                token_type: TokenType::EOF,
+                literal: None,
+            },
         ];
 
         for expected in expected_tokens {
@@ -649,21 +691,58 @@ mod tests {
         let mut lexer = Lexer::new(input);
 
         let expected_tokens = vec![
-            Token { token_type: TokenType::LET, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("café".to_string()) },
-            Token { token_type: TokenType::ASSIGN, literal: None },
-            Token { token_type: TokenType::INT, literal: Some("10".to_string()) },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
-
-            Token { token_type: TokenType::LET, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("变量".to_string()) },
-            Token { token_type: TokenType::ASSIGN, literal: None },
-            Token { token_type: TokenType::INT, literal: Some("20".to_string()) },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
-
-            Token { token_type: TokenType::ILLEGAL, literal: Some("🦀".to_string()) },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
-            Token { token_type: TokenType::EOF, literal: None },
+            Token {
+                token_type: TokenType::LET,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::IDENT,
+                literal: Some("café".to_string()),
+            },
+            Token {
+                token_type: TokenType::ASSIGN,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::INT,
+                literal: Some("10".to_string()),
+            },
+            Token {
+                token_type: TokenType::SEMICOLON,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::LET,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::IDENT,
+                literal: Some("变量".to_string()),
+            },
+            Token {
+                token_type: TokenType::ASSIGN,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::INT,
+                literal: Some("20".to_string()),
+            },
+            Token {
+                token_type: TokenType::SEMICOLON,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::ILLEGAL,
+                literal: Some("🦀".to_string()),
+            },
+            Token {
+                token_type: TokenType::SEMICOLON,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::EOF,
+                literal: None,
+            },
         ];
 
         for expected in expected_tokens {
@@ -688,11 +767,26 @@ mod tests {
         let mut lexer = Lexer::new(input);
 
         let expected_tokens = vec![
-            Token { token_type: TokenType::ILLEGAL, literal: Some("123abc".to_string()) },
-            Token { token_type: TokenType::ILLEGAL, literal: Some("456_def".to_string()) },
-            Token { token_type: TokenType::INT, literal: Some("789".to_string()) },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
-            Token { token_type: TokenType::EOF, literal: None },
+            Token {
+                token_type: TokenType::ILLEGAL,
+                literal: Some("123abc".to_string()),
+            },
+            Token {
+                token_type: TokenType::ILLEGAL,
+                literal: Some("456_def".to_string()),
+            },
+            Token {
+                token_type: TokenType::INT,
+                literal: Some("789".to_string()),
+            },
+            Token {
+                token_type: TokenType::SEMICOLON,
+                literal: None,
+            },
+            Token {
+                token_type: TokenType::EOF,
+                literal: None,
+            },
         ];
 
         for expected in expected_tokens {
@@ -725,7 +819,7 @@ mod tests {
             "let x = 1;\n\
              @\n\
              let y = 123foo;\n\
-             $"
+             $",
         );
         let mut lexer = Lexer::new(input);
 
@@ -758,10 +852,12 @@ mod tests {
         );
 
         let formatted = format!("{}", lexer.errors()[0]);
-        assert_eq!(formatted, "Lexer error at line 2, column 1: unexpected character '@'");
+        assert_eq!(
+            formatted,
+            "Lexer error at line 2, column 1: unexpected character '@'"
+        );
 
         let pos = lexer.current_position();
         assert_eq!(pos, Position { line: 4, column: 1 });
     }
 }
-
