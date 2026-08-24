@@ -112,6 +112,14 @@ impl Parser {
         &self.errors
     }
 
+    pub fn lexer_errors(&self) -> &[LexError] {
+        self.l.errors()
+    }
+
+    pub fn has_errors(&self) -> bool {
+        !self.errors.0.is_empty() || !self.l.errors().is_empty()
+    }
+
     fn register_prefix(&mut self, token: TokenType, func: PrefixParseFn) {
         self.prefix_parse_fns.insert(token, func);
     }
@@ -541,13 +549,25 @@ fn token_precedence(token: &TokenType) -> Precedence {
 }
 
 pub fn check_parser_errors(parser: &Parser) {
+    let lex_errors = parser.lexer_errors();
     let errors = parser.errors();
-    assert!(
-        errors.0.is_empty(),
-        "Parser has {} errors:\n{}",
-        errors.0.len(),
-        errors
-    );
+
+    if !lex_errors.is_empty() || !errors.0.is_empty() {
+        let mut msg = String::new();
+        if !lex_errors.is_empty() {
+            msg.push_str(&format!("Lexer has {} errors:\n", lex_errors.len()));
+            for err in lex_errors {
+                msg.push_str(&format!("  {}\n", err));
+            }
+        }
+        if !errors.0.is_empty() {
+            msg.push_str(&format!("Parser has {} errors:\n", errors.0.len()));
+            for err in &errors.0 {
+                msg.push_str(&format!("  {}\n", err));
+            }
+        }
+        panic!("{}", msg.trim_end());
+    }
 }
 
 #[cfg(test)]
@@ -1314,6 +1334,22 @@ mod tests {
                 .downcast_ref::<BreakStatement>()
                 .is_some()
         );
+    }
+
+    #[test]
+    fn test_lexer_errors_reported_in_parser() {
+        let input = "let @ = 5;";
+        let lexer = Lexer::new(input.to_string());
+        let mut parser = Parser::new(lexer);
+        let _ = parser.parse_program();
+
+        assert!(parser.has_errors());
+        assert_eq!(parser.lexer_errors().len(), 1);
+        assert_eq!(
+            parser.lexer_errors()[0].message,
+            "unexpected character '@'"
+        );
+        assert_eq!(parser.errors().0.len(), 1);
     }
 }
 

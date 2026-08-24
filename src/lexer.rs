@@ -74,6 +74,31 @@ impl ToString for TokenType {
     }
 }
 
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Default, Hash)]
+pub struct Position {
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct LexError {
+    pub message: String,
+    pub line: usize,
+    pub column: usize,
+}
+
+impl std::fmt::Display for LexError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Lexer error at line {}, column {}: {}",
+            self.line, self.column, self.message
+        )
+    }
+}
+
+impl std::error::Error for LexError {}
+
 #[derive(Debug, PartialEq, Clone)]
 pub struct Token {
     pub token_type: TokenType,
@@ -84,7 +109,10 @@ pub struct Lexer {
     input: String,
     position: usize,
     read_position: usize,
-    ch: Option<u8>,
+    ch: Option<char>,
+    line: usize,
+    column: usize,
+    pub errors: Vec<LexError>,
 }
 
 impl Lexer {
@@ -94,30 +122,78 @@ impl Lexer {
             position: 0,
             read_position: 0,
             ch: None,
+            line: 1,
+            column: 0,
+            errors: Vec::new(),
         };
         l.read_char();
         l
     }
 
-    fn peek_char(&self) -> Option<u8> {
+    pub fn errors(&self) -> &[LexError] {
+        &self.errors
+    }
+
+    pub fn has_errors(&self) -> bool {
+        !self.errors.is_empty()
+    }
+
+    #[allow(dead_code)]
+    pub fn current_position(&self) -> Position {
+        Position {
+            line: self.line,
+            column: self.column,
+        }
+    }
+
+    fn peek_char(&self) -> Option<char> {
         if self.read_position >= self.input.len() {
             None
         } else {
-            Some(self.input.as_bytes()[self.read_position])
+            self.input[self.read_position..].chars().next()
         }
     }
 
     fn read_char(&mut self) {
-        self.ch = self.peek_char();
+        if let Some(c) = self.ch {
+            if c == '\n' {
+                self.line += 1;
+                self.column = 1;
+            } else {
+                self.column += 1;
+            }
+        } else {
+            self.column = 1;
+        }
 
-        self.position = self.read_position;
-        self.read_position += 1;
+        if self.read_position >= self.input.len() {
+            self.ch = None;
+            self.position = self.read_position;
+        } else {
+            let rest = &self.input[self.read_position..];
+            let next_ch = rest.chars().next().unwrap();
+            self.position = self.read_position;
+            self.read_position += next_ch.len_utf8();
+            self.ch = Some(next_ch);
+        }
     }
 
     fn skip_whitespace(&mut self) {
-        while (self.ch.unwrap_or(b'0') as char).is_whitespace() {
-            self.read_char();
+        while let Some(c) = self.ch {
+            if c.is_whitespace() {
+                self.read_char();
+            } else {
+                break;
+            }
         }
+    }
+
+    fn is_ident_start(c: char) -> bool {
+        c.is_alphabetic() || c == '_'
+    }
+
+    fn is_ident_part(c: char) -> bool {
+        c.is_alphanumeric() || c == '_'
     }
 
     #[rustfmt::skip]
@@ -139,11 +215,40 @@ impl Lexer {
     // TODO: other number types (float, hex, etc.)
     fn read_number(&mut self) -> Token {
         let start = self.position;
-        while (self.peek_char().unwrap_or(b' ') as char).is_numeric() {
-            self.read_char();
+        let token_line = self.line;
+        let token_col = self.column;
+
+        while let Some(c) = self.peek_char() {
+            if c.is_ascii_digit() {
+                self.read_char();
+            } else {
+                break;
+            }
         }
 
-        let lit = self.input[start..self.position + 1].to_string();
+        if let Some(c) = self.peek_char() {
+            if Self::is_ident_start(c) || c.is_alphanumeric() {
+                while let Some(next_c) = self.peek_char() {
+                    if Self::is_ident_part(next_c) {
+                        self.read_char();
+                    } else {
+                        break;
+                    }
+                }
+                let lit = self.input[start..self.read_position].to_string();
+                self.errors.push(LexError {
+                    message: format!("invalid number literal '{}'", lit),
+                    line: token_line,
+                    column: token_col,
+                });
+                return Token {
+                    token_type: TokenType::ILLEGAL,
+                    literal: Some(lit),
+                };
+            }
+        }
+
+        let lit = self.input[start..self.read_position].to_string();
 
         Token {
             token_type: TokenType::INT,
@@ -153,13 +258,15 @@ impl Lexer {
 
     fn read_identifier(&mut self) -> Token {
         let start = self.position;
-        while (self.peek_char().unwrap_or(b' ') as char).is_alphanumeric()
-            || self.peek_char().unwrap_or(b' ') == b'_'
-        {
-            self.read_char();
+        while let Some(c) = self.peek_char() {
+            if Self::is_ident_part(c) {
+                self.read_char();
+            } else {
+                break;
+            }
         }
 
-        let lit = self.input[start..self.position + 1].to_string();
+        let lit = self.input[start..self.read_position].to_string();
 
         Self::lookup_ident(&lit)
     }
@@ -167,41 +274,52 @@ impl Lexer {
     pub fn next_token(&mut self) -> Token {
         self.skip_whitespace();
 
+        let token_line = self.line;
+        let token_col = self.column;
+
         #[rustfmt::skip]
         let tok = match self.ch {
-            Some(b'=') => {
-                if self.peek_char() == Some(b'=') {
+            Some('=') => {
+                if self.peek_char() == Some('=') {
                     self.read_char();
                     Token { token_type: TokenType::EQ, literal: None, }
                 } else {
                     Token { token_type: TokenType::ASSIGN, literal: None, }
                 }
             },
-            Some(b'+') => Token { token_type: TokenType::PLUS, literal: None, },
-            Some(b',') => Token { token_type: TokenType::COMMA, literal: None, },
-            Some(b';') => Token { token_type: TokenType::SEMICOLON, literal: None, },
-            Some(b'(') => Token { token_type: TokenType::LPAREN, literal: None, },
-            Some(b')') => Token { token_type: TokenType::RPAREN, literal: None, },
-            Some(b'{') => Token { token_type: TokenType::LBRACE, literal: None, },
-            Some(b'}') => Token { token_type: TokenType::RBRACE, literal: None, },
-            Some(b'!') => {
-                if self.peek_char() == Some(b'=') {
+            Some('+') => Token { token_type: TokenType::PLUS, literal: None, },
+            Some(',') => Token { token_type: TokenType::COMMA, literal: None, },
+            Some(';') => Token { token_type: TokenType::SEMICOLON, literal: None, },
+            Some('(') => Token { token_type: TokenType::LPAREN, literal: None, },
+            Some(')') => Token { token_type: TokenType::RPAREN, literal: None, },
+            Some('{') => Token { token_type: TokenType::LBRACE, literal: None, },
+            Some('}') => Token { token_type: TokenType::RBRACE, literal: None, },
+            Some('!') => {
+                if self.peek_char() == Some('=') {
                     self.read_char();
                     Token { token_type: TokenType::NOT_EQ, literal: None, }
                 } else {
                     Token { token_type: TokenType::BANG, literal: None, }
                 }
             },
-            Some(b'-') => Token { token_type: TokenType::MINUS, literal: None, },
-            Some(b'/') => Token { token_type: TokenType::SLASH, literal: None, },
-            Some(b'*') => Token { token_type: TokenType::ASTERISK, literal: None, },
-            Some(b'%') => Token { token_type: TokenType::MODULO, literal: None, },
-            Some(b'<') => Token { token_type: TokenType::LT, literal: None, },
-            Some(b'>') => Token { token_type: TokenType::GT, literal: None, },
-            Some(x) if (x as char).is_numeric() => self.read_number(),
-            Some(x) => {
-                // if x == b' ' { self.read_char(); }
-                self.read_identifier()
+            Some('-') => Token { token_type: TokenType::MINUS, literal: None, },
+            Some('/') => Token { token_type: TokenType::SLASH, literal: None, },
+            Some('*') => Token { token_type: TokenType::ASTERISK, literal: None, },
+            Some('%') => Token { token_type: TokenType::MODULO, literal: None, },
+            Some('<') => Token { token_type: TokenType::LT, literal: None, },
+            Some('>') => Token { token_type: TokenType::GT, literal: None, },
+            Some(c) if c.is_ascii_digit() => self.read_number(),
+            Some(c) if Self::is_ident_start(c) => self.read_identifier(),
+            Some(c) => {
+                self.errors.push(LexError {
+                    message: format!("unexpected character '{}'", c),
+                    line: token_line,
+                    column: token_col,
+                });
+                Token {
+                    token_type: TokenType::ILLEGAL,
+                    literal: Some(c.to_string()),
+                }
             }
 
             _ => Token {
@@ -469,6 +587,181 @@ mod tests {
             let tok = lexer.next_token();
             assert_eq!(tok, expected);
         }
+    }
+
+    #[test]
+    fn test_illegal_characters() {
+        let input = String::from("@ # $ ~");
+        let mut lexer = Lexer::new(input);
+
+        let expected_tokens = vec![
+            Token { token_type: TokenType::ILLEGAL, literal: Some("@".to_string()) },
+            Token { token_type: TokenType::ILLEGAL, literal: Some("#".to_string()) },
+            Token { token_type: TokenType::ILLEGAL, literal: Some("$".to_string()) },
+            Token { token_type: TokenType::ILLEGAL, literal: Some("~".to_string()) },
+            Token { token_type: TokenType::EOF, literal: None },
+        ];
+
+        for expected in expected_tokens {
+            let tok = lexer.next_token();
+            assert_eq!(tok, expected);
+        }
+
+        assert!(lexer.has_errors());
+        assert_eq!(lexer.errors().len(), 4);
+        assert_eq!(
+            lexer.errors()[0],
+            LexError {
+                message: "unexpected character '@'".to_string(),
+                line: 1,
+                column: 1,
+            }
+        );
+        assert_eq!(
+            lexer.errors()[1],
+            LexError {
+                message: "unexpected character '#'".to_string(),
+                line: 1,
+                column: 3,
+            }
+        );
+        assert_eq!(
+            lexer.errors()[2],
+            LexError {
+                message: "unexpected character '$'".to_string(),
+                line: 1,
+                column: 5,
+            }
+        );
+        assert_eq!(
+            lexer.errors()[3],
+            LexError {
+                message: "unexpected character '~'".to_string(),
+                line: 1,
+                column: 7,
+            }
+        );
+    }
+
+    #[test]
+    fn test_utf8_support() {
+        let input = String::from("let café = 10;\nlet 变量 = 20;\n🦀;");
+        let mut lexer = Lexer::new(input);
+
+        let expected_tokens = vec![
+            Token { token_type: TokenType::LET, literal: None },
+            Token { token_type: TokenType::IDENT, literal: Some("café".to_string()) },
+            Token { token_type: TokenType::ASSIGN, literal: None },
+            Token { token_type: TokenType::INT, literal: Some("10".to_string()) },
+            Token { token_type: TokenType::SEMICOLON, literal: None },
+
+            Token { token_type: TokenType::LET, literal: None },
+            Token { token_type: TokenType::IDENT, literal: Some("变量".to_string()) },
+            Token { token_type: TokenType::ASSIGN, literal: None },
+            Token { token_type: TokenType::INT, literal: Some("20".to_string()) },
+            Token { token_type: TokenType::SEMICOLON, literal: None },
+
+            Token { token_type: TokenType::ILLEGAL, literal: Some("🦀".to_string()) },
+            Token { token_type: TokenType::SEMICOLON, literal: None },
+            Token { token_type: TokenType::EOF, literal: None },
+        ];
+
+        for expected in expected_tokens {
+            let tok = lexer.next_token();
+            assert_eq!(tok, expected);
+        }
+
+        assert_eq!(lexer.errors().len(), 1);
+        assert_eq!(
+            lexer.errors()[0],
+            LexError {
+                message: "unexpected character '🦀'".to_string(),
+                line: 3,
+                column: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn test_invalid_number_literal() {
+        let input = String::from("123abc 456_def 789;");
+        let mut lexer = Lexer::new(input);
+
+        let expected_tokens = vec![
+            Token { token_type: TokenType::ILLEGAL, literal: Some("123abc".to_string()) },
+            Token { token_type: TokenType::ILLEGAL, literal: Some("456_def".to_string()) },
+            Token { token_type: TokenType::INT, literal: Some("789".to_string()) },
+            Token { token_type: TokenType::SEMICOLON, literal: None },
+            Token { token_type: TokenType::EOF, literal: None },
+        ];
+
+        for expected in expected_tokens {
+            let tok = lexer.next_token();
+            assert_eq!(tok, expected);
+        }
+
+        assert_eq!(lexer.errors().len(), 2);
+        assert_eq!(
+            lexer.errors()[0],
+            LexError {
+                message: "invalid number literal '123abc'".to_string(),
+                line: 1,
+                column: 1,
+            }
+        );
+        assert_eq!(
+            lexer.errors()[1],
+            LexError {
+                message: "invalid number literal '456_def'".to_string(),
+                line: 1,
+                column: 8,
+            }
+        );
+    }
+
+    #[test]
+    fn test_error_accumulation_and_location() {
+        let input = String::from(
+            "let x = 1;\n\
+             @\n\
+             let y = 123foo;\n\
+             $"
+        );
+        let mut lexer = Lexer::new(input);
+
+        while lexer.next_token().token_type != TokenType::EOF {}
+
+        assert_eq!(lexer.errors().len(), 3);
+        assert_eq!(
+            lexer.errors()[0],
+            LexError {
+                message: "unexpected character '@'".to_string(),
+                line: 2,
+                column: 1,
+            }
+        );
+        assert_eq!(
+            lexer.errors()[1],
+            LexError {
+                message: "invalid number literal '123foo'".to_string(),
+                line: 3,
+                column: 9,
+            }
+        );
+        assert_eq!(
+            lexer.errors()[2],
+            LexError {
+                message: "unexpected character '$'".to_string(),
+                line: 4,
+                column: 1,
+            }
+        );
+
+        let formatted = format!("{}", lexer.errors()[0]);
+        assert_eq!(formatted, "Lexer error at line 2, column 1: unexpected character '@'");
+
+        let pos = lexer.current_position();
+        assert_eq!(pos, Position { line: 4, column: 1 });
     }
 }
 

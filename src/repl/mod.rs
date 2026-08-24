@@ -127,7 +127,15 @@ impl REPL {
                                 let program = parser.parse_program();
 
                                 log::debug!("{}", program.string());
-                                check_parser_errors(&parser);
+                                if parser.has_errors() {
+                                    for err in parser.lexer_errors() {
+                                        println!("{}", err);
+                                    }
+                                    for err in &parser.errors().0 {
+                                        println!("Parser error: {}", err);
+                                    }
+                                    continue;
+                                }
 
                                 // Compile this REPL input into the persistent compiler program.
                                 let (bytes, pool, last_expr_reg) =
