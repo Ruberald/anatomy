@@ -8,21 +8,37 @@ pub enum ParserError {
     ExpectedToken {
         expected: TokenType,
         found: TokenType,
+        position: Position,
     },
 
     NoPrefixParseFn {
         found: TokenType,
+        position: Position,
     },
+}
+
+impl ParserError {
+    pub fn position(&self) -> Position {
+        match self {
+            ParserError::ExpectedToken { position, .. } => *position,
+            ParserError::NoPrefixParseFn { position, .. } => *position,
+        }
+    }
 }
 
 impl std::fmt::Display for ParserError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ParserError::ExpectedToken { expected, found } => {
-                write!(f, "expected {:?}, got {:?}", expected, found)
+            ParserError::ExpectedToken {
+                expected,
+                found,
+                position: _,
+            } => {
+                // print the line from source and highlight the column with a caret
+                write!(f, "expected {:?}, found {:?}", expected, found,)
             }
-            ParserError::NoPrefixParseFn { found } => {
-                write!(f, "no parse function for {:?}", found)
+            ParserError::NoPrefixParseFn { found, position: _ } => {
+                write!(f, "no parse function for {:?}", found,)
             }
         }
     }
@@ -103,6 +119,10 @@ impl Parser {
         p.register_infix(TokenType::LPAREN, Parser::parse_call_expression);
 
         p
+    }
+
+    pub fn source_at_line(&self, line: usize) -> &str {
+        self.l.source().lines().nth(line - 1).unwrap_or_default()
     }
 
     fn next_token(&mut self) {
@@ -230,6 +250,7 @@ impl Parser {
                 {
                     self.errors.0.push(ParserError::NoPrefixParseFn {
                         found: self.cur_token.token_type.clone(),
+                        position: self.cur_token.position.clone(),
                     });
                 }
                 return None;
@@ -404,6 +425,7 @@ impl Parser {
             self.errors.0.push(ParserError::ExpectedToken {
                 expected: TokenType::IDENT,
                 found: self.cur_token.token_type.clone(),
+                position: self.cur_token.position.clone(),
             });
             return None;
         }
@@ -423,6 +445,7 @@ impl Parser {
                 self.errors.0.push(ParserError::ExpectedToken {
                     expected: TokenType::IDENT,
                     found: self.cur_token.token_type.clone(),
+                    position: self.cur_token.position.clone(),
                 });
                 return None;
             }
@@ -557,6 +580,7 @@ impl Parser {
             self.errors.0.push(ParserError::ExpectedToken {
                 expected: t,
                 found: self.peek_token.token_type.clone(),
+                position: self.peek_token.position.clone(),
             });
             false
         }
@@ -593,26 +617,42 @@ fn token_precedence(token: &TokenType) -> Precedence {
     }
 }
 
-pub fn check_parser_errors(parser: &Parser) {
+pub fn check_parser_errors(parser: &Parser) -> Result<(), String> {
     let lex_errors = parser.lexer_errors();
     let errors = parser.errors();
 
     if !lex_errors.is_empty() || !errors.0.is_empty() {
         let mut msg = String::new();
+
         if !lex_errors.is_empty() {
             msg.push_str(&format!("Lexer has {} errors:\n", lex_errors.len()));
+
             for err in lex_errors {
                 msg.push_str(&format!("  {}\n", err));
             }
         }
-        if !errors.0.is_empty() {
-            msg.push_str(&format!("Parser has {} errors:\n", errors.0.len()));
-            for err in &errors.0 {
-                msg.push_str(&format!("  {}\n", err));
-            }
+
+        for err in &errors.0 {
+            let position = err.position();
+            let source = parser.source_at_line(position.line);
+
+            msg.push_str(&format!(
+                "\nParser error at line {}, column {}: {}\n",
+                position.line, position.column, err
+            ));
+
+            msg.push_str(&format!("  {} | {}\n", position.line, source));
+
+            msg.push_str(&format!(
+                "    | {}^\n",
+                " ".repeat(position.column.saturating_sub(1))
+            ));
         }
-        panic!("{}", msg.trim_end());
+
+        return Err(msg);
     }
+
+    Ok(())
 }
 
 #[cfg(test)]

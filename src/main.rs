@@ -26,7 +26,10 @@ fn run_file(path: &str) {
 
     let program = parser.parse_program();
 
-    check_parser_errors(&parser);
+    if let Err(errors) = check_parser_errors(&parser) {
+        eprintln!("{}", errors);
+        std::process::exit(1);
+    }
 
     let mut compiler = Compiler::new();
 

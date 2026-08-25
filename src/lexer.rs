@@ -44,6 +44,10 @@ impl Lexer {
         l
     }
 
+    pub fn source(&self) -> &str {
+        &self.input
+    }
+
     pub fn errors(&self) -> &[LexError] {
         &self.errors
     }
