@@ -1,11 +1,16 @@
 use crate::ast::*;
 use crate::lexer::*;
+use crate::token::*;
 use std::collections::HashMap;
 
 #[derive(Debug)]
 pub enum ParserError {
     ExpectedToken {
         expected: TokenType,
+        found: TokenType,
+    },
+
+    NoPrefixParseFn {
         found: TokenType,
     },
 }
@@ -15,6 +20,9 @@ impl std::fmt::Display for ParserError {
         match self {
             ParserError::ExpectedToken { expected, found } => {
                 write!(f, "expected {:?}, got {:?}", expected, found)
+            }
+            ParserError::NoPrefixParseFn { found } => {
+                write!(f, "no parse function for {:?}", found)
             }
         }
     }
@@ -59,14 +67,8 @@ impl Parser {
     pub fn new(l: Lexer) -> Self {
         let mut p = Parser {
             l,
-            cur_token: Token {
-                token_type: TokenType::EOF,
-                literal: None,
-            },
-            peek_token: Token {
-                token_type: TokenType::EOF,
-                literal: None,
-            },
+            cur_token: Token::new(TokenType::EOF, None, Position::default()),
+            peek_token: Token::new(TokenType::EOF, None, Position::default()),
             errors: ParserErrors(vec![]),
             prefix_parse_fns: HashMap::new(),
             infix_parse_fns: HashMap::new(),
@@ -118,6 +120,17 @@ impl Parser {
 
     pub fn has_errors(&self) -> bool {
         !self.errors.0.is_empty() || !self.l.errors().is_empty()
+    }
+
+    fn synchronize(&mut self) {
+        while self.cur_token.token_type != TokenType::EOF {
+            match self.cur_token.token_type {
+                TokenType::SEMICOLON | TokenType::RBRACE => {
+                    return;
+                }
+                _ => self.next_token(),
+            }
+        }
     }
 
     fn register_prefix(&mut self, token: TokenType, func: PrefixParseFn) {
@@ -209,7 +222,19 @@ impl Parser {
     // =====================
 
     fn parse_expression(&mut self, precedence: Precedence) -> Option<Box<dyn Expression>> {
-        let prefix = *self.prefix_parse_fns.get(&self.cur_token.token_type)?;
+        let prefix = match self.prefix_parse_fns.get(&self.cur_token.token_type) {
+            Some(f) => *f,
+            None => {
+                if self.cur_token.token_type != TokenType::SEMICOLON
+                    && self.cur_token.token_type != TokenType::ILLEGAL
+                {
+                    self.errors.0.push(ParserError::NoPrefixParseFn {
+                        found: self.cur_token.token_type.clone(),
+                    });
+                }
+                return None;
+            }
+        };
 
         let mut left = prefix(self)?;
 
@@ -279,8 +304,9 @@ impl Parser {
         while self.cur_token.token_type != TokenType::RBRACE
             && self.cur_token.token_type != TokenType::EOF
         {
-            if let Some(stmt) = self.parse_statement() {
-                statements.push(stmt);
+            match self.parse_statement() {
+                Some(stmt) => statements.push(stmt),
+                None => self.synchronize(),
             }
             self.next_token();
         }
@@ -374,20 +400,38 @@ impl Parser {
 
         self.next_token();
 
+        if self.cur_token.token_type != TokenType::IDENT {
+            self.errors.0.push(ParserError::ExpectedToken {
+                expected: TokenType::IDENT,
+                found: self.cur_token.token_type.clone(),
+            });
+            return None;
+        }
+
         let ident = Identifier {
             token: self.cur_token.clone(),
             value: self.cur_token.literal.clone().unwrap(),
         };
+
         identifiers.push(ident);
 
         while self.peek_token.token_type == TokenType::COMMA {
             self.next_token();
             self.next_token();
 
+            if self.cur_token.token_type != TokenType::IDENT {
+                self.errors.0.push(ParserError::ExpectedToken {
+                    expected: TokenType::IDENT,
+                    found: self.cur_token.token_type.clone(),
+                });
+                return None;
+            }
+
             let ident = Identifier {
                 token: self.cur_token.clone(),
                 value: self.cur_token.literal.clone().unwrap(),
             };
+
             identifiers.push(ident);
         }
 
@@ -522,8 +566,9 @@ impl Parser {
         let mut program = Program { statements: vec![] };
 
         while self.cur_token.token_type != TokenType::EOF {
-            if let Some(stmt) = self.parse_statement() {
-                program.statements.push(stmt);
+            match self.parse_statement() {
+                Some(stmt) => program.statements.push(stmt),
+                None => self.synchronize(),
             }
             self.next_token();
         }
@@ -1344,12 +1389,10 @@ mod tests {
         let _ = parser.parse_program();
 
         assert!(parser.has_errors());
+        println!("Lexer errors: {:?}", parser.lexer_errors());
+        println!("Parser errors: {}", parser.errors());
         assert_eq!(parser.lexer_errors().len(), 1);
-        assert_eq!(
-            parser.lexer_errors()[0].message,
-            "unexpected character '@'"
-        );
+        assert_eq!(parser.lexer_errors()[0].message, "unexpected character '@'");
         assert_eq!(parser.errors().0.len(), 1);
     }
 }
-

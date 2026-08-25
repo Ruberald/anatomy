@@ -1,7 +1,8 @@
 use std::any::Any;
 
-use crate::lexer::Token;
-use crate::lexer::TokenType;
+use crate::token::Position;
+use crate::token::Token;
+use crate::token::TokenType;
 
 pub trait Node: Any {
     fn token_type(&self) -> TokenType;
@@ -396,22 +397,21 @@ mod tests {
     #[test]
     fn test_let_statement_string() {
         let let_stmt = LetStatement {
-            token: Token {
-                token_type: TokenType::LET,
-                literal: Some("let".to_string()),
-            },
+            token: Token::new(TokenType::LET, Some("let".to_string()), Position::default()),
             name: Identifier {
-                token: Token {
-                    token_type: TokenType::IDENT,
-                    literal: Some("myVar".to_string()),
-                },
+                token: Token::new(
+                    TokenType::IDENT,
+                    Some("myVar".to_string()),
+                    Position::default(),
+                ),
                 value: "myVar".to_string(),
             },
             value: Box::new(Identifier {
-                token: Token {
-                    token_type: TokenType::IDENT,
-                    literal: Some("anotherVar".to_string()),
-                },
+                token: Token::new(
+                    TokenType::IDENT,
+                    Some("anotherVar".to_string()),
+                    Position::default(),
+                ),
                 value: "anotherVar".to_string(),
             }),
         };
@@ -421,12 +421,12 @@ mod tests {
     #[test]
     fn test_break_statement_string() {
         let break_stmt = BreakStatement {
-            token: Token {
-                token_type: TokenType::BREAK,
-                literal: Some("break".to_string()),
-            },
+            token: Token::new(
+                TokenType::BREAK,
+                Some("break".to_string()),
+                Position::default(),
+            ),
         };
         assert_eq!(break_stmt.string(), "break;");
     }
 }
-

@@ -1,5 +1,6 @@
 use crate::ast::*;
 use crate::instruction::Opcode;
+use crate::token::*;
 use std::collections::HashMap;
 
 const RESERVED_CONSTANT: i64 = i64::MIN;
@@ -736,21 +737,15 @@ pub fn compile_program(program: &Program) -> (Vec<u8>, Vec<i64>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lexer::{Token, TokenType};
+    use crate::token::{Token, TokenType};
 
     #[test]
     fn test_compile_integer_literal() {
         let program = Program {
             statements: vec![Box::new(ExpressionStatement {
-                token: Token {
-                    token_type: TokenType::INT,
-                    literal: Some("1".to_string()),
-                },
+                token: Token::new(TokenType::INT, Some("1".to_string()), Position::default()),
                 expression: Box::new(IntegerLiteral {
-                    token: Token {
-                        token_type: TokenType::INT,
-                        literal: Some("1".to_string()),
-                    },
+                    token: Token::new(TokenType::INT, Some("1".to_string()), Position::default()),
                     value: 1,
                 }),
             })],
@@ -779,28 +774,24 @@ mod tests {
         // compile the expression: 1 + 2
         let program = Program {
             statements: vec![Box::new(ExpressionStatement {
-                token: Token {
-                    token_type: TokenType::INT,
-                    literal: Some("1".to_string()),
-                },
+                token: Token::new(TokenType::PLUS, Some("+".to_string()), Position::default()),
                 expression: Box::new(InfixExpression {
-                    token: Token {
-                        token_type: TokenType::PLUS,
-                        literal: Some("+".to_string()),
-                    },
+                    token: Token::new(TokenType::PLUS, Some("+".to_string()), Position::default()),
                     left: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("1".to_string()),
-                        },
+                        token: Token::new(
+                            TokenType::INT,
+                            Some("1".to_string()),
+                            Position::default(),
+                        ),
                         value: 1,
                     }),
                     operator: "+".to_string(),
                     right: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("2".to_string()),
-                        },
+                        token: Token::new(
+                            TokenType::INT,
+                            Some("2".to_string()),
+                            Position::default(),
+                        ),
                         value: 2,
                     }),
                 }),
@@ -838,36 +829,21 @@ mod tests {
     fn test_let_then_identifier_uses_same_register() {
         // let x = 1; x;
         let let_stmt = LetStatement {
-            token: Token {
-                token_type: TokenType::LET,
-                literal: Some("let".to_string()),
-            },
+            token: Token::new(TokenType::LET, Some("let".to_string()), Position::default()),
             name: Identifier {
-                token: Token {
-                    token_type: TokenType::IDENT,
-                    literal: Some("x".to_string()),
-                },
+                token: Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
                 value: "x".to_string(),
             },
             value: Box::new(IntegerLiteral {
-                token: Token {
-                    token_type: TokenType::INT,
-                    literal: Some("1".to_string()),
-                },
+                token: Token::new(TokenType::INT, Some("1".to_string()), Position::default()),
                 value: 1,
             }),
         };
 
         let expr_stmt = ExpressionStatement {
-            token: Token {
-                token_type: TokenType::IDENT,
-                literal: Some("x".to_string()),
-            },
+            token: Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
             expression: Box::new(Identifier {
-                token: Token {
-                    token_type: TokenType::IDENT,
-                    literal: Some("x".to_string()),
-                },
+                token: Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
                 value: "x".to_string(),
             }),
         };
@@ -889,32 +865,29 @@ mod tests {
     fn test_compile_if_expression_without_else() {
         // if (true) { 10 }
         let if_expr = IfExpression {
-            token: Token {
-                token_type: TokenType::IF,
-                literal: Some("if".to_string()),
-            },
+            token: Token::new(TokenType::IF, Some("if".to_string()), Position::default()),
             condition: Box::new(Boolean {
-                token: Token {
-                    token_type: TokenType::TRUE,
-                    literal: Some("true".to_string()),
-                },
+                token: Token::new(
+                    TokenType::TRUE,
+                    Some("true".to_string()),
+                    Position::default(),
+                ),
                 value: true,
             }),
             consequence: BlockStatement {
-                token: Token {
-                    token_type: TokenType::LBRACE,
-                    literal: Some("{".to_string()),
-                },
+                token: Token::new(
+                    TokenType::LBRACE,
+                    Some("{".to_string()),
+                    Position::default(),
+                ),
                 statements: vec![Box::new(ExpressionStatement {
-                    token: Token {
-                        token_type: TokenType::INT,
-                        literal: Some("10".to_string()),
-                    },
+                    token: Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
                     expression: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("10".to_string()),
-                        },
+                        token: Token::new(
+                            TokenType::INT,
+                            Some("10".to_string()),
+                            Position::default(),
+                        ),
                         value: 10,
                     }),
                 })],
@@ -924,10 +897,7 @@ mod tests {
 
         let program = Program {
             statements: vec![Box::new(ExpressionStatement {
-                token: Token {
-                    token_type: TokenType::IF,
-                    literal: Some("if".to_string()),
-                },
+                token: Token::new(TokenType::IF, Some("if".to_string()), Position::default()),
                 expression: Box::new(if_expr),
             })],
         };
@@ -944,51 +914,47 @@ mod tests {
     fn test_compile_if_expression_with_else() {
         // if (true) { 10 } else { 20 }
         let if_expr = IfExpression {
-            token: Token {
-                token_type: TokenType::IF,
-                literal: Some("if".to_string()),
-            },
+            token: Token::new(TokenType::IF, Some("if".to_string()), Position::default()),
             condition: Box::new(Boolean {
-                token: Token {
-                    token_type: TokenType::TRUE,
-                    literal: Some("true".to_string()),
-                },
+                token: Token::new(
+                    TokenType::TRUE,
+                    Some("true".to_string()),
+                    Position::default(),
+                ),
                 value: true,
             }),
             consequence: BlockStatement {
-                token: Token {
-                    token_type: TokenType::LBRACE,
-                    literal: Some("{".to_string()),
-                },
+                token: Token::new(
+                    TokenType::LBRACE,
+                    Some("{".to_string()),
+                    Position::default(),
+                ),
                 statements: vec![Box::new(ExpressionStatement {
-                    token: Token {
-                        token_type: TokenType::INT,
-                        literal: Some("10".to_string()),
-                    },
+                    token: Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
                     expression: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("10".to_string()),
-                        },
+                        token: Token::new(
+                            TokenType::INT,
+                            Some("10".to_string()),
+                            Position::default(),
+                        ),
                         value: 10,
                     }),
                 })],
             },
             alternative: Some(Box::new(BlockStatement {
-                token: Token {
-                    token_type: TokenType::LBRACE,
-                    literal: Some("{".to_string()),
-                },
+                token: Token::new(
+                    TokenType::LBRACE,
+                    Some("{".to_string()),
+                    Position::default(),
+                ),
                 statements: vec![Box::new(ExpressionStatement {
-                    token: Token {
-                        token_type: TokenType::INT,
-                        literal: Some("20".to_string()),
-                    },
+                    token: Token::new(TokenType::INT, Some("20".to_string()), Position::default()),
                     expression: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("20".to_string()),
-                        },
+                        token: Token::new(
+                            TokenType::INT,
+                            Some("20".to_string()),
+                            Position::default(),
+                        ),
                         value: 20,
                     }),
                 })],
@@ -997,10 +963,7 @@ mod tests {
 
         let program = Program {
             statements: vec![Box::new(ExpressionStatement {
-                token: Token {
-                    token_type: TokenType::IF,
-                    literal: Some("if".to_string()),
-                },
+                token: Token::new(TokenType::IF, Some("if".to_string()), Position::default()),
                 expression: Box::new(if_expr),
             })],
         };
@@ -1018,63 +981,33 @@ mod tests {
     fn test_compile_if_expression_with_else_if() {
         // if (true) { 10 } else if (false) { 20 }
         let if_expr = IfExpression {
-            token: Token {
-                token_type: TokenType::IF,
-                literal: Some("if".to_string()),
-            },
+            token: Token::new(TokenType::IF, Some("if".to_string()), Position::default()),
             condition: Box::new(Boolean {
-                token: Token {
-                    token_type: TokenType::TRUE,
-                    literal: Some("true".to_string()),
-                },
+                token: Token::new(TokenType::TRUE, Some("true".to_string()), Position::default()),
                 value: true,
             }),
             consequence: BlockStatement {
-                token: Token {
-                    token_type: TokenType::LBRACE,
-                    literal: Some("{".to_string()),
-                },
+                token: Token::new(TokenType::LBRACE, Some("{".to_string()), Position::default()),
                 statements: vec![Box::new(ExpressionStatement {
-                    token: Token {
-                        token_type: TokenType::INT,
-                        literal: Some("10".to_string()),
-                    },
+                    token: Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
                     expression: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("10".to_string()),
-                        },
+                        token: Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
                         value: 10,
                     }),
                 })],
             },
             alternative: Some(Box::new(IfExpression {
-                token: Token {
-                    token_type: TokenType::IF,
-                    literal: Some("if".to_string()),
-                },
+                token: Token::new(TokenType::IF, Some("if".to_string()), Position::default()),
                 condition: Box::new(Boolean {
-                    token: Token {
-                        token_type: TokenType::FALSE,
-                        literal: Some("false".to_string()),
-                    },
+                    token: Token::new(TokenType::FALSE, Some("false".to_string()), Position::default()),
                     value: false,
                 }),
                 consequence: BlockStatement {
-                    token: Token {
-                        token_type: TokenType::LBRACE,
-                        literal: Some("{".to_string()),
-                    },
+                    token: Token::new(TokenType::LBRACE, Some("{".to_string()), Position::default()),
                     statements: vec![Box::new(ExpressionStatement {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("20".to_string()),
-                        },
+                        token: Token::new(TokenType::INT, Some("20".to_string()), Position::default()),
                         expression: Box::new(IntegerLiteral {
-                            token: Token {
-                                token_type: TokenType::INT,
-                                literal: Some("20".to_string()),
-                            },
+                            token: Token::new(TokenType::INT, Some("20".to_string()), Position::default()),
                             value: 20,
                         }),
                     })],
@@ -1085,10 +1018,7 @@ mod tests {
 
         let program = Program {
             statements: vec![Box::new(ExpressionStatement {
-                token: Token {
-                    token_type: TokenType::IF,
-                    literal: Some("if".to_string()),
-                },
+                token: Token::new(TokenType::IF, Some("if".to_string()), Position::default()),
                 expression: Box::new(if_expr),
             })],
         };
@@ -1109,82 +1039,43 @@ mod tests {
     fn test_compile_if_expression_with_else_if_and_else_runtime() {
         // let x = if (false) { 10 } else if (true) { 20 } else { 30 }
         let if_expr = IfExpression {
-            token: Token {
-                token_type: TokenType::IF,
-                literal: Some("if".to_string()),
-            },
+            token: Token::new(TokenType::IF, Some("if".to_string()), Position::default()),
             condition: Box::new(Boolean {
-                token: Token {
-                    token_type: TokenType::FALSE,
-                    literal: Some("false".to_string()),
-                },
+                token: Token::new(TokenType::FALSE, Some("false".to_string()), Position::default()),
                 value: false,
             }),
             consequence: BlockStatement {
-                token: Token {
-                    token_type: TokenType::LBRACE,
-                    literal: Some("{".to_string()),
-                },
+                token: Token::new(TokenType::LBRACE, Some("{".to_string()), Position::default()),
                 statements: vec![Box::new(ExpressionStatement {
-                    token: Token {
-                        token_type: TokenType::INT,
-                        literal: Some("10".to_string()),
-                    },
+                    token: Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
                     expression: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("10".to_string()),
-                        },
+                        token: Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
                         value: 10,
                     }),
                 })],
             },
             alternative: Some(Box::new(IfExpression {
-                token: Token {
-                    token_type: TokenType::IF,
-                    literal: Some("if".to_string()),
-                },
+                token: Token::new(TokenType::IF, Some("if".to_string()), Position::default()),
                 condition: Box::new(Boolean {
-                    token: Token {
-                        token_type: TokenType::TRUE,
-                        literal: Some("true".to_string()),
-                    },
+                    token: Token::new(TokenType::TRUE, Some("true".to_string()), Position::default()),
                     value: true,
                 }),
                 consequence: BlockStatement {
-                    token: Token {
-                        token_type: TokenType::LBRACE,
-                        literal: Some("{".to_string()),
-                    },
+                    token: Token::new(TokenType::LBRACE, Some("{".to_string()), Position::default()),
                     statements: vec![Box::new(ExpressionStatement {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("20".to_string()),
-                        },
+                        token: Token::new(TokenType::INT, Some("20".to_string()), Position::default()),
                         expression: Box::new(IntegerLiteral {
-                            token: Token {
-                                token_type: TokenType::INT,
-                                literal: Some("20".to_string()),
-                            },
+                            token: Token::new(TokenType::INT, Some("20".to_string()), Position::default()),
                             value: 20,
                         }),
                     })],
                 },
                 alternative: Some(Box::new(BlockStatement {
-                    token: Token {
-                        token_type: TokenType::LBRACE,
-                        literal: Some("{".to_string()),
-                    },
+                    token: Token::new(TokenType::LBRACE, Some("{".to_string()), Position::default()),
                     statements: vec![Box::new(ExpressionStatement {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("30".to_string()),
-                        },
+                        token: Token::new(TokenType::INT, Some("30".to_string()), Position::default()),
                         expression: Box::new(IntegerLiteral {
-                            token: Token {
-                                token_type: TokenType::INT,
-                                literal: Some("30".to_string()),
-                            },
+                            token: Token::new(TokenType::INT, Some("30".to_string()), Position::default()),
                             value: 30,
                         }),
                     })],
@@ -1194,15 +1085,9 @@ mod tests {
 
         let program = Program {
             statements: vec![Box::new(LetStatement {
-                token: Token {
-                    token_type: TokenType::LET,
-                    literal: Some("let".to_string()),
-                },
+                token: Token::new(TokenType::LET, Some("let".to_string()), Position::default()),
                 name: Identifier {
-                    token: Token {
-                        token_type: TokenType::IDENT,
-                        literal: Some("x".to_string()),
-                    },
+                    token: Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
                     value: "x".to_string(),
                 },
                 value: Box::new(if_expr),
@@ -1229,51 +1114,27 @@ mod tests {
     fn test_compile_if_used_as_expression_in_let() {
         // let x = if (true) { 10 } else { 20 }
         let if_expr = IfExpression {
-            token: Token {
-                token_type: TokenType::IF,
-                literal: Some("if".to_string()),
-            },
+            token: Token::new(TokenType::IF, Some("if".to_string()), Position::default()),
             condition: Box::new(Boolean {
-                token: Token {
-                    token_type: TokenType::TRUE,
-                    literal: Some("true".to_string()),
-                },
+                token: Token::new(TokenType::TRUE, Some("true".to_string()), Position::default()),
                 value: true,
             }),
             consequence: BlockStatement {
-                token: Token {
-                    token_type: TokenType::LBRACE,
-                    literal: Some("{".to_string()),
-                },
+                token: Token::new(TokenType::LBRACE, Some("{".to_string()), Position::default()),
                 statements: vec![Box::new(ExpressionStatement {
-                    token: Token {
-                        token_type: TokenType::INT,
-                        literal: Some("10".to_string()),
-                    },
+                    token: Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
                     expression: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("10".to_string()),
-                        },
+                        token: Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
                         value: 10,
                     }),
                 })],
             },
             alternative: Some(Box::new(BlockStatement {
-                token: Token {
-                    token_type: TokenType::LBRACE,
-                    literal: Some("{".to_string()),
-                },
+                token: Token::new(TokenType::LBRACE, Some("{".to_string()), Position::default()),
                 statements: vec![Box::new(ExpressionStatement {
-                    token: Token {
-                        token_type: TokenType::INT,
-                        literal: Some("20".to_string()),
-                    },
+                    token: Token::new(TokenType::INT, Some("20".to_string()), Position::default()),
                     expression: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("20".to_string()),
-                        },
+                        token: Token::new(TokenType::INT, Some("20".to_string()), Position::default()),
                         value: 20,
                     }),
                 })],
@@ -1281,15 +1142,9 @@ mod tests {
         };
 
         let let_stmt = LetStatement {
-            token: Token {
-                token_type: TokenType::LET,
-                literal: Some("let".to_string()),
-            },
+            token: Token::new(TokenType::LET, Some("let".to_string()), Position::default()),
             name: Identifier {
-                token: Token {
-                    token_type: TokenType::IDENT,
-                    literal: Some("x".to_string()),
-                },
+                token: Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
                 value: "x".to_string(),
             },
             value: Box::new(if_expr),
@@ -1316,43 +1171,25 @@ mod tests {
     fn test_compile_if_used_as_statement_with_let_inside() {
         // if (true) { let x = 10 }
         let let_stmt = LetStatement {
-            token: Token {
-                token_type: TokenType::LET,
-                literal: Some("let".to_string()),
-            },
+            token: Token::new(TokenType::LET, Some("let".to_string()), Position::default()),
             name: Identifier {
-                token: Token {
-                    token_type: TokenType::IDENT,
-                    literal: Some("x".to_string()),
-                },
+                token: Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
                 value: "x".to_string(),
             },
             value: Box::new(IntegerLiteral {
-                token: Token {
-                    token_type: TokenType::INT,
-                    literal: Some("10".to_string()),
-                },
+                token: Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
                 value: 10,
             }),
         };
 
         let if_expr = IfExpression {
-            token: Token {
-                token_type: TokenType::IF,
-                literal: Some("if".to_string()),
-            },
+            token: Token::new(TokenType::IF, Some("if".to_string()), Position::default()),
             condition: Box::new(Boolean {
-                token: Token {
-                    token_type: TokenType::TRUE,
-                    literal: Some("true".to_string()),
-                },
+                token: Token::new(TokenType::TRUE, Some("true".to_string()), Position::default()),
                 value: true,
             }),
             consequence: BlockStatement {
-                token: Token {
-                    token_type: TokenType::LBRACE,
-                    literal: Some("{".to_string()),
-                },
+                token: Token::new(TokenType::LBRACE, Some("{".to_string()), Position::default()),
                 statements: vec![Box::new(let_stmt)],
             },
             alternative: None,
@@ -1360,10 +1197,7 @@ mod tests {
 
         let program = Program {
             statements: vec![Box::new(ExpressionStatement {
-                token: Token {
-                    token_type: TokenType::IF,
-                    literal: Some("if".to_string()),
-                },
+                token: Token::new(TokenType::IF, Some("if".to_string()), Position::default()),
                 expression: Box::new(if_expr),
             })],
         };
@@ -1384,32 +1218,17 @@ mod tests {
     fn test_compile_while_expression() {
         // while (false) { 10 }
         let while_expr = WhileExpression {
-            token: Token {
-                token_type: TokenType::WHILE,
-                literal: Some("while".to_string()),
-            },
+            token: Token::new(TokenType::WHILE, Some("while".to_string()), Position::default()),
             condition: Box::new(Boolean {
-                token: Token {
-                    token_type: TokenType::FALSE,
-                    literal: Some("false".to_string()),
-                },
+                token: Token::new(TokenType::FALSE, Some("false".to_string()), Position::default()),
                 value: false,
             }),
             body: BlockStatement {
-                token: Token {
-                    token_type: TokenType::LBRACE,
-                    literal: Some("{".to_string()),
-                },
+                token: Token::new(TokenType::LBRACE, Some("{".to_string()), Position::default()),
                 statements: vec![Box::new(ExpressionStatement {
-                    token: Token {
-                        token_type: TokenType::INT,
-                        literal: Some("10".to_string()),
-                    },
+                    token: Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
                     expression: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("10".to_string()),
-                        },
+                        token: Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
                         value: 10,
                     }),
                 })],
@@ -1418,10 +1237,7 @@ mod tests {
 
         let program = Program {
             statements: vec![Box::new(ExpressionStatement {
-                token: Token {
-                    token_type: TokenType::WHILE,
-                    literal: Some("while".to_string()),
-                },
+                token: Token::new(TokenType::WHILE, Some("while".to_string()), Position::default()),
                 expression: Box::new(while_expr),
             })],
         };
@@ -1437,93 +1253,51 @@ mod tests {
     fn test_compile_while_expression_runtime() {
         // let x = 0; while (x < 5) { x = x + 1 }
         let let_stmt = LetStatement {
-            token: Token {
-                token_type: TokenType::LET,
-                literal: Some("let".to_string()),
-            },
+            token: Token::new(TokenType::LET, Some("let".to_string()), Position::default()),
             name: Identifier {
-                token: Token {
-                    token_type: TokenType::IDENT,
-                    literal: Some("x".to_string()),
-                },
+                token: Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
                 value: "x".to_string(),
             },
             value: Box::new(IntegerLiteral {
-                token: Token {
-                    token_type: TokenType::INT,
-                    literal: Some("0".to_string()),
-                },
+                token: Token::new(TokenType::INT, Some("0".to_string()), Position::default()),
                 value: 0,
             }),
         };
 
         let while_expr = WhileExpression {
-            token: Token {
-                token_type: TokenType::WHILE,
-                literal: Some("while".to_string()),
-            },
+            token: Token::new(TokenType::WHILE, Some("while".to_string()), Position::default()),
             condition: Box::new(InfixExpression {
-                token: Token {
-                    token_type: TokenType::LT,
-                    literal: Some("<".to_string()),
-                },
+                token: Token::new(TokenType::LT, Some("<".to_string()), Position::default()),
                 left: Box::new(Identifier {
-                    token: Token {
-                        token_type: TokenType::IDENT,
-                        literal: Some("x".to_string()),
-                    },
+                    token: Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
                     value: "x".to_string(),
                 }),
                 operator: "<".to_string(),
                 right: Box::new(IntegerLiteral {
-                    token: Token {
-                        token_type: TokenType::INT,
-                        literal: Some("5".to_string()),
-                    },
+                    token: Token::new(TokenType::INT, Some("5".to_string()), Position::default()),
                     value: 5,
                 }),
             }),
             body: BlockStatement {
-                token: Token {
-                    token_type: TokenType::LBRACE,
-                    literal: Some("{".to_string()),
-                },
+                token: Token::new(TokenType::LBRACE, Some("{".to_string()), Position::default()),
                 statements: vec![Box::new(ExpressionStatement {
-                    token: Token {
-                        token_type: TokenType::EQ,
-                        literal: Some("=".to_string()),
-                    },
+                    token: Token::new(TokenType::EQ, Some("=".to_string()), Position::default()),
                     expression: Box::new(InfixExpression {
-                        token: Token {
-                            token_type: TokenType::EQ,
-                            literal: Some("=".to_string()),
-                        },
+                        token: Token::new(TokenType::EQ, Some("=".to_string()), Position::default()),
                         left: Box::new(Identifier {
-                            token: Token {
-                                token_type: TokenType::IDENT,
-                                literal: Some("x".to_string()),
-                            },
+                            token: Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
                             value: "x".to_string(),
                         }),
                         operator: "=".to_string(),
                         right: Box::new(InfixExpression {
-                            token: Token {
-                                token_type: TokenType::PLUS,
-                                literal: Some("+".to_string()),
-                            },
+                            token: Token::new(TokenType::PLUS, Some("+".to_string()), Position::default()),
                             left: Box::new(Identifier {
-                                token: Token {
-                                    token_type: TokenType::IDENT,
-                                    literal: Some("x".to_string()),
-                                },
+                                token: Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
                                 value: "x".to_string(),
                             }),
                             operator: "+".to_string(),
                             right: Box::new(IntegerLiteral {
-                                token: Token {
-                                    token_type: TokenType::INT,
-                                    literal: Some("1".to_string()),
-                                },
+                                token: Token::new(TokenType::INT, Some("1".to_string()), Position::default()),
                                 value: 1,
                             }),
                         }),
@@ -1536,10 +1310,7 @@ mod tests {
             statements: vec![
                 Box::new(let_stmt),
                 Box::new(ExpressionStatement {
-                    token: Token {
-                        token_type: TokenType::WHILE,
-                        literal: Some("while".to_string()),
-                    },
+                    token: Token::new(TokenType::WHILE, Some("while".to_string()), Position::default()),
                     expression: Box::new(while_expr),
                 }),
             ],
@@ -1562,28 +1333,16 @@ mod tests {
         let program = Program {
             statements: vec![
                 Box::new(ExpressionStatement {
-                    token: Token {
-                        token_type: TokenType::INT,
-                        literal: Some("1".to_string()),
-                    },
+                    token: Token::new(TokenType::INT, Some("1".to_string()), Position::default()),
                     expression: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("1".to_string()),
-                        },
+                        token: Token::new(TokenType::INT, Some("1".to_string()), Position::default()),
                         value: 1,
                     }),
                 }),
                 Box::new(ExpressionStatement {
-                    token: Token {
-                        token_type: TokenType::INT,
-                        literal: Some("1".to_string()),
-                    },
+                    token: Token::new(TokenType::INT, Some("1".to_string()), Position::default()),
                     expression: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("1".to_string()),
-                        },
+                        token: Token::new(TokenType::INT, Some("1".to_string()), Position::default()),
                         value: 1,
                     }),
                 }),
@@ -1601,28 +1360,16 @@ mod tests {
         let program = Program {
             statements: vec![
                 Box::new(ExpressionStatement {
-                    token: Token {
-                        token_type: TokenType::INT,
-                        literal: Some("0".to_string()),
-                    },
+                    token: Token::new(TokenType::INT, Some("0".to_string()), Position::default()),
                     expression: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("0".to_string()),
-                        },
+                        token: Token::new(TokenType::INT, Some("0".to_string()), Position::default()),
                         value: 0,
                     }),
                 }),
                 Box::new(ExpressionStatement {
-                    token: Token {
-                        token_type: TokenType::INT,
-                        literal: Some("0".to_string()),
-                    },
+                    token: Token::new(TokenType::INT, Some("0".to_string()), Position::default()),
                     expression: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("0".to_string()),
-                        },
+                        token: Token::new(TokenType::INT, Some("0".to_string()), Position::default()),
                         value: 0,
                     }),
                 }),
@@ -1640,45 +1387,27 @@ mod tests {
         // just ensure compile_program returns without panicking and produces
         // a non-empty program and a constant pool that contains 5.
         let infix_left = InfixExpression {
-            token: Token {
-                token_type: TokenType::LPAREN,
-                literal: Some("(".to_string()),
-            },
+            token: Token::new(TokenType::LPAREN, Some("(".to_string()), Position::default()),
             left: Box::new(IntegerLiteral {
-                token: Token {
-                    token_type: TokenType::INT,
-                    literal: Some("1".to_string()),
-                },
+                token: Token::new(TokenType::INT, Some("1".to_string()), Position::default()),
                 value: 1,
             }),
             operator: "+".to_string(),
             right: Box::new(IntegerLiteral {
-                token: Token {
-                    token_type: TokenType::INT,
-                    literal: Some("2".to_string()),
-                },
+                token: Token::new(TokenType::INT, Some("2".to_string()), Position::default()),
                 value: 2,
             }),
         };
 
         let program = Program {
             statements: vec![Box::new(ExpressionStatement {
-                token: Token {
-                    token_type: TokenType::EQ,
-                    literal: Some("=".to_string()),
-                },
+                token: Token::new(TokenType::EQ, Some("=".to_string()), Position::default()),
                 expression: Box::new(InfixExpression {
-                    token: Token {
-                        token_type: TokenType::EQ,
-                        literal: Some("=".to_string()),
-                    },
+                    token: Token::new(TokenType::EQ, Some("=".to_string()), Position::default()),
                     left: Box::new(infix_left),
                     operator: "=".to_string(),
                     right: Box::new(IntegerLiteral {
-                        token: Token {
-                            token_type: TokenType::INT,
-                            literal: Some("5".to_string()),
-                        },
+                        token: Token::new(TokenType::INT, Some("5".to_string()), Position::default()),
                         value: 5,
                     }),
                 }),

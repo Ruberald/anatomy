@@ -1,84 +1,4 @@
-#[derive(Debug, PartialEq, Clone, Eq, Hash)]
-pub enum TokenType {
-    ILLEGAL,
-    EOF,
-    TRUE,
-    FALSE,
-
-    PLUS,
-    COMMA,
-    BANG,
-    MINUS,
-    SLASH,
-    MODULO,
-    ASTERISK,
-    LT,
-    GT,
-    EQ,
-    NOT_EQ,
-
-    INT,
-
-    ASSIGN,
-
-    SEMICOLON,
-    LPAREN,
-    RPAREN,
-    LBRACE,
-    RBRACE,
-
-    FUNCTION,
-    LET,
-    IF,
-    ELSE,
-    WHILE,
-    RETURN,
-    BREAK,
-    IDENT,
-}
-
-impl ToString for TokenType {
-    fn to_string(&self) -> String {
-        match self {
-            TokenType::ILLEGAL => "ILLEGAL".to_string(),
-            TokenType::EOF => "EOF".to_string(),
-            TokenType::TRUE => "true".to_string(),
-            TokenType::FALSE => "false".to_string(),
-            TokenType::PLUS => "+".to_string(),
-            TokenType::COMMA => ",".to_string(),
-            TokenType::BANG => "!".to_string(),
-            TokenType::MINUS => "-".to_string(),
-            TokenType::SLASH => "/".to_string(),
-            TokenType::MODULO => "%".to_string(),
-            TokenType::ASTERISK => "*".to_string(),
-            TokenType::LT => "<".to_string(),
-            TokenType::GT => ">".to_string(),
-            TokenType::EQ => "==".to_string(),
-            TokenType::NOT_EQ => "!=".to_string(),
-            TokenType::INT => "INT".to_string(),
-            TokenType::ASSIGN => "=".to_string(),
-            TokenType::SEMICOLON => ";".to_string(),
-            TokenType::LPAREN => "(".to_string(),
-            TokenType::RPAREN => ")".to_string(),
-            TokenType::LBRACE => "{".to_string(),
-            TokenType::RBRACE => "}".to_string(),
-            TokenType::FUNCTION => "fn".to_string(),
-            TokenType::LET => "let".to_string(),
-            TokenType::IF => "if".to_string(),
-            TokenType::ELSE => "else".to_string(),
-            TokenType::WHILE => "while".to_string(),
-            TokenType::RETURN => "return".to_string(),
-            TokenType::BREAK => "break".to_string(),
-            TokenType::IDENT => "IDENT".to_string(),
-        }
-    }
-}
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Default, Hash)]
-pub struct Position {
-    pub line: usize,
-    pub column: usize,
-}
+use crate::token::{Position, Token, TokenType};
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct LexError {
@@ -98,12 +18,6 @@ impl std::fmt::Display for LexError {
 }
 
 impl std::error::Error for LexError {}
-
-#[derive(Debug, PartialEq, Clone)]
-pub struct Token {
-    pub token_type: TokenType,
-    pub literal: Option<String>,
-}
 
 pub struct Lexer {
     input: String,
@@ -197,26 +111,25 @@ impl Lexer {
     }
 
     #[rustfmt::skip]
-    fn lookup_ident(ident: &str) -> Token {
+    fn lookup_ident(ident: &str, position: Position) -> Token {
         match ident {
-            "let" => Token { token_type: TokenType::LET, literal: None, },
-            "fn" => Token { token_type: TokenType::FUNCTION, literal: None, },
-            "if" => Token { token_type: TokenType::IF, literal: None, },
-            "else" => Token { token_type: TokenType::ELSE, literal: None, },
-            "while" => Token { token_type: TokenType::WHILE, literal: None, },
-            "return" => Token { token_type: TokenType::RETURN, literal: None, },
-            "break" => Token { token_type: TokenType::BREAK, literal: None, },
-            "true" => Token { token_type: TokenType::TRUE, literal: None, },
-            "false" => Token { token_type: TokenType::FALSE, literal: None, },
-            _ => Token { token_type: TokenType::IDENT, literal: Some(ident.to_string()), },
+            "let" => Token::new(TokenType::LET, None, position),
+            "fn" => Token::new(TokenType::FUNCTION, None, position),
+            "if" => Token::new(TokenType::IF, None, position),
+            "else" => Token::new(TokenType::ELSE, None, position),
+            "while" => Token::new(TokenType::WHILE, None, position),
+            "return" => Token::new(TokenType::RETURN, None, position),
+            "break" => Token::new(TokenType::BREAK, None, position),
+            "true" => Token::new(TokenType::TRUE, None, position),
+            "false" => Token::new(TokenType::FALSE, None, position),
+            _ => Token::new(TokenType::IDENT, Some(ident.to_string()), position),
         }
     }
 
     // TODO: other number types (float, hex, etc.)
     fn read_number(&mut self) -> Token {
         let start = self.position;
-        let token_line = self.line;
-        let token_col = self.column;
+        let position = self.current_position();
 
         while let Some(c) = self.peek_char() {
             if c.is_ascii_digit() {
@@ -238,26 +151,21 @@ impl Lexer {
                 let lit = self.input[start..self.read_position].to_string();
                 self.errors.push(LexError {
                     message: format!("invalid number literal '{}'", lit),
-                    line: token_line,
-                    column: token_col,
+                    line: position.line,
+                    column: position.column,
                 });
-                return Token {
-                    token_type: TokenType::ILLEGAL,
-                    literal: Some(lit),
-                };
+                return Token::new(TokenType::ILLEGAL, Some(lit), position);
             }
         }
 
         let lit = self.input[start..self.read_position].to_string();
 
-        Token {
-            token_type: TokenType::INT,
-            literal: Some(lit),
-        }
+        Token::new(TokenType::INT, Some(lit), position)
     }
 
     fn read_identifier(&mut self) -> Token {
         let start = self.position;
+        let position = self.current_position();
         while let Some(c) = self.peek_char() {
             if Self::is_ident_part(c) {
                 self.read_char();
@@ -268,64 +176,70 @@ impl Lexer {
 
         let lit = self.input[start..self.read_position].to_string();
 
-        Self::lookup_ident(&lit)
+        Self::lookup_ident(&lit, position)
     }
 
     pub fn next_token(&mut self) -> Token {
         self.skip_whitespace();
 
-        let token_line = self.line;
-        let token_col = self.column;
+        let position = self.current_position();
 
         #[rustfmt::skip]
         let tok = match self.ch {
             Some('=') => {
                 if self.peek_char() == Some('=') {
                     self.read_char();
-                    Token { token_type: TokenType::EQ, literal: None, }
+                    Token::new(TokenType::EQ, None, position)
                 } else {
-                    Token { token_type: TokenType::ASSIGN, literal: None, }
+                    Token::new(TokenType::ASSIGN, None, position)
                 }
             },
-            Some('+') => Token { token_type: TokenType::PLUS, literal: None, },
-            Some(',') => Token { token_type: TokenType::COMMA, literal: None, },
-            Some(';') => Token { token_type: TokenType::SEMICOLON, literal: None, },
-            Some('(') => Token { token_type: TokenType::LPAREN, literal: None, },
-            Some(')') => Token { token_type: TokenType::RPAREN, literal: None, },
-            Some('{') => Token { token_type: TokenType::LBRACE, literal: None, },
-            Some('}') => Token { token_type: TokenType::RBRACE, literal: None, },
+            // Some('+') => Token { token_type: TokenType::PLUS, literal: None, },
+            // Some(',') => Token { token_type: TokenType::COMMA, literal: None, },
+            // Some(';') => Token { token_type: TokenType::SEMICOLON, literal: None, },
+            // Some('(') => Token { token_type: TokenType::LPAREN, literal: None, },
+            // Some(')') => Token { token_type: TokenType::RPAREN, literal: None, },
+            // Some('{') => Token { token_type: TokenType::LBRACE, literal: None, },
+            // Some('}') => Token { token_type: TokenType::RBRACE, literal: None, },
+            Some('+') => Token::new(TokenType::PLUS, None, position),
+            Some(',') => Token::new(TokenType::COMMA, None, position),
+            Some(';') => Token::new(TokenType::SEMICOLON, None, position),
+            Some('(') => Token::new(TokenType::LPAREN, None, position),
+            Some(')') => Token::new(TokenType::RPAREN, None, position),
+            Some('{') => Token::new(TokenType::LBRACE, None, position),
+            Some('}') => Token::new(TokenType::RBRACE, None, position),
             Some('!') => {
                 if self.peek_char() == Some('=') {
                     self.read_char();
-                    Token { token_type: TokenType::NOT_EQ, literal: None, }
+                    Token::new(TokenType::NOT_EQ, None, position)
                 } else {
-                    Token { token_type: TokenType::BANG, literal: None, }
+                    Token::new(TokenType::BANG, None, position)
                 }
             },
-            Some('-') => Token { token_type: TokenType::MINUS, literal: None, },
-            Some('/') => Token { token_type: TokenType::SLASH, literal: None, },
-            Some('*') => Token { token_type: TokenType::ASTERISK, literal: None, },
-            Some('%') => Token { token_type: TokenType::MODULO, literal: None, },
-            Some('<') => Token { token_type: TokenType::LT, literal: None, },
-            Some('>') => Token { token_type: TokenType::GT, literal: None, },
+            //Some('-') => Token { token_type: TokenType::MINUS, literal: None, },
+            //Some('/') => Token { token_type: TokenType::SLASH, literal: None, },
+            //Some('*') => Token { token_type: TokenType::ASTERISK, literal: None, },
+            //Some('%') => Token { token_type: TokenType::MODULO, literal: None, },
+            //Some('<') => Token { token_type: TokenType::LT, literal: None, },
+            //Some('>') => Token { token_type: TokenType::GT, literal: None, },
+            Some('-') => Token::new(TokenType::MINUS, None, position),
+            Some('/') => Token::new(TokenType::SLASH, None, position),
+            Some('*') => Token::new(TokenType::ASTERISK, None, position),
+            Some('%') => Token::new(TokenType::MODULO, None, position),
+            Some('<') => Token::new(TokenType::LT, None, position),
+            Some('>') => Token::new(TokenType::GT, None, position),
             Some(c) if c.is_ascii_digit() => self.read_number(),
             Some(c) if Self::is_ident_start(c) => self.read_identifier(),
             Some(c) => {
                 self.errors.push(LexError {
                     message: format!("unexpected character '{}'", c),
-                    line: token_line,
-                    column: token_col,
+                    line: position.line,
+                    column: position.column,
                 });
-                Token {
-                    token_type: TokenType::ILLEGAL,
-                    literal: Some(c.to_string()),
-                }
+                Token::new(TokenType::ILLEGAL, Some(c.to_string()), position)
             }
 
-            _ => Token {
-                token_type: TokenType::EOF,
-                literal: None,
-            },
+            _ => Token::new(TokenType::EOF, None, position),
         };
 
         self.read_char();
@@ -338,6 +252,12 @@ impl Lexer {
 mod tests {
     use super::*;
 
+    // assert eq helper for Token without position
+    fn assert_token_eq(tok: &Token, expected: &Token) {
+        assert_eq!(tok.token_type, expected.token_type);
+        assert_eq!(tok.literal, expected.literal);
+    }
+
     #[test]
     fn test_next_token() {
         let input = String::from("let x = y + z;");
@@ -345,14 +265,22 @@ mod tests {
 
         #[rustfmt::skip]
         let expected_tokens = vec![
-            Token { token_type: TokenType::LET, literal: None, },
-            Token { token_type: TokenType::IDENT, literal: Some("x".to_string()), },
-            Token { token_type: TokenType::ASSIGN, literal: None, },
-            Token { token_type: TokenType::IDENT, literal: Some("y".to_string()), },
-            Token { token_type: TokenType::PLUS, literal: None, },
-            Token { token_type: TokenType::IDENT, literal: Some("z".to_string()), },
-            Token { token_type: TokenType::SEMICOLON, literal: None, },
-            Token { token_type: TokenType::EOF, literal: None, },
+            // Token { token_type: TokenType::LET, literal: None, },
+            // Token { token_type: TokenType::IDENT, literal: Some("x".to_string()), },
+            // Token { token_type: TokenType::ASSIGN, literal: None, },
+            // Token { token_type: TokenType::IDENT, literal: Some("y".to_string()), },
+            // Token { token_type: TokenType::PLUS, literal: None, },
+            // Token { token_type: TokenType::IDENT, literal: Some("z".to_string()), },
+            // Token { token_type: TokenType::SEMICOLON, literal: None, },
+            // Token { token_type: TokenType::EOF, literal: None, },
+            Token::new(TokenType::LET, None, Position { line: 1, column: 1 }),
+            Token::new(TokenType::IDENT, Some("x".to_string()), Position { line: 1, column: 5 }),
+            Token::new(TokenType::ASSIGN, None, Position { line: 1, column: 7 }),
+            Token::new(TokenType::IDENT, Some("y".to_string()), Position { line: 1, column: 9 }),
+            Token::new(TokenType::PLUS, None, Position { line: 1, column: 11 }),
+            Token::new(TokenType::IDENT, Some("z".to_string()), Position { line: 1, column: 13 }),
+            Token::new(TokenType::SEMICOLON, None, Position { line: 1, column: 14 }),
+            Token::new(TokenType::EOF, None, Position { line: 1, column: 15 })
         ];
 
         for expected in expected_tokens {
@@ -377,48 +305,86 @@ mod tests {
 
         #[rustfmt::skip]
         let expected_tokens = vec![
-            Token { token_type: TokenType::LET, literal: None, },
-            Token { token_type: TokenType::IDENT, literal: Some("five".to_string()), },
-            Token { token_type: TokenType::ASSIGN, literal: None, },
-            Token { token_type: TokenType::INT, literal: Some("5".to_string()), },
-            Token { token_type: TokenType::SEMICOLON, literal: None, },
-            Token { token_type: TokenType::LET, literal: None, },
-            Token { token_type: TokenType::IDENT, literal: Some("ten".to_string()), },
-            Token { token_type: TokenType::ASSIGN, literal: None, },
-            Token { token_type: TokenType::INT, literal: Some("10".to_string()), },
-            Token { token_type: TokenType::SEMICOLON, literal: None, },
-            Token { token_type: TokenType::LET, literal: None, },
-            Token { token_type: TokenType::IDENT, literal: Some("add".to_string()), },
-            Token { token_type: TokenType::ASSIGN, literal: None, },
-            Token { token_type: TokenType::FUNCTION, literal: None, },
-            Token { token_type: TokenType::LPAREN, literal: None, },
-            Token { token_type: TokenType::IDENT, literal: Some("x".to_string()), },
-            Token { token_type: TokenType::COMMA, literal: None, },
-            Token { token_type: TokenType::IDENT, literal: Some("y".to_string()), },
-            Token { token_type: TokenType::RPAREN, literal: None, },
-            Token { token_type: TokenType::LBRACE, literal: None, },
-            Token { token_type: TokenType::IDENT, literal: Some("x".to_string()), },
-            Token { token_type: TokenType::PLUS, literal: None, },
-            Token { token_type: TokenType::IDENT, literal: Some("y".to_string()), },
-            Token { token_type: TokenType::SEMICOLON, literal: None, },
-            Token { token_type: TokenType::RBRACE, literal: None, },
-            Token { token_type: TokenType::SEMICOLON, literal: None, },
-            Token { token_type: TokenType::LET, literal: None, },
-            Token { token_type: TokenType::IDENT, literal: Some("result".to_string()), },
-            Token { token_type: TokenType::ASSIGN, literal: None, },
-            Token { token_type: TokenType::IDENT, literal: Some("add".to_string()), },
-            Token { token_type: TokenType::LPAREN, literal: None, },
-            Token { token_type: TokenType::IDENT, literal: Some("five".to_string()), },
-            Token { token_type: TokenType::COMMA, literal: None, },
-            Token { token_type: TokenType::IDENT, literal: Some("ten".to_string()), },
-            Token { token_type: TokenType::RPAREN, literal: None, },
-            Token { token_type: TokenType::SEMICOLON, literal: None, },
-            Token { token_type: TokenType::EOF, literal: None, },
+            // Token { token_type: TokenType::LET, literal: None, },
+            // Token { token_type: TokenType::IDENT, literal: Some("five".to_string()), },
+            // Token { token_type: TokenType::ASSIGN, literal: None, },
+            // Token { token_type: TokenType::INT, literal: Some("5".to_string()), },
+            // Token { token_type: TokenType::SEMICOLON, literal: None, },
+            // Token { token_type: TokenType::LET, literal: None, },
+            // Token { token_type: TokenType::IDENT, literal: Some("ten".to_string()), },
+            // Token { token_type: TokenType::ASSIGN, literal: None, },
+            // Token { token_type: TokenType::INT, literal: Some("10".to_string()), },
+            // Token { token_type: TokenType::SEMICOLON, literal: None, },
+            // Token { token_type: TokenType::LET, literal: None, },
+            // Token { token_type: TokenType::IDENT, literal: Some("add".to_string()), },
+            // Token { token_type: TokenType::ASSIGN, literal: None, },
+            // Token { token_type: TokenType::FUNCTION, literal: None, },
+            // Token { token_type: TokenType::LPAREN, literal: None, },
+            // Token { token_type: TokenType::IDENT, literal: Some("x".to_string()), },
+            // Token { token_type: TokenType::COMMA, literal: None, },
+            // Token { token_type: TokenType::IDENT, literal: Some("y".to_string()), },
+            // Token { token_type: TokenType::RPAREN, literal: None, },
+            // Token { token_type: TokenType::LBRACE, literal: None, },
+            // Token { token_type: TokenType::IDENT, literal: Some("x".to_string()), },
+            // Token { token_type: TokenType::PLUS, literal: None, },
+            // Token { token_type: TokenType::IDENT, literal: Some("y".to_string()), },
+            // Token { token_type: TokenType::SEMICOLON, literal: None, },
+            // Token { token_type: TokenType::RBRACE, literal: None, },
+            // Token { token_type: TokenType::SEMICOLON, literal: None, },
+            // Token { token_type: TokenType::LET, literal: None, },
+            // Token { token_type: TokenType::IDENT, literal: Some("result".to_string()), },
+            // Token { token_type: TokenType::ASSIGN, literal: None, },
+            // Token { token_type: TokenType::IDENT, literal: Some("add".to_string()), },
+            // Token { token_type: TokenType::LPAREN, literal: None, },
+            // Token { token_type: TokenType::IDENT, literal: Some("five".to_string()), },
+            // Token { token_type: TokenType::COMMA, literal: None, },
+            // Token { token_type: TokenType::IDENT, literal: Some("ten".to_string()), },
+            // Token { token_type: TokenType::RPAREN, literal: None, },
+            // Token { token_type: TokenType::SEMICOLON, literal: None, },
+            // Token { token_type: TokenType::EOF, literal: None, },
+            // just use default position for all tokens in this test
+            Token::new(TokenType::LET, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("five".to_string()), Position::default()),
+            Token::new(TokenType::ASSIGN, None, Position::default()),
+            Token::new(TokenType::INT, Some("5".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
+            Token::new(TokenType::LET, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("ten".to_string()), Position::default()),
+            Token::new(TokenType::ASSIGN, None, Position::default()),
+            Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
+            Token::new(TokenType::LET, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("add".to_string()), Position::default()),
+            Token::new(TokenType::ASSIGN, None, Position::default()),
+            Token::new(TokenType::FUNCTION, None, Position::default()),
+            Token::new(TokenType::LPAREN, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
+            Token::new(TokenType::COMMA, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("y".to_string()), Position::default()),
+            Token::new(TokenType::RPAREN, None, Position::default()),
+            Token::new(TokenType::LBRACE, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
+            Token::new(TokenType::PLUS, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("y".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
+            Token::new(TokenType::RBRACE, None, Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
+            Token::new(TokenType::LET, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("result".to_string()), Position::default()),
+            Token::new(TokenType::ASSIGN, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("add".to_string()), Position::default()),
+            Token::new(TokenType::LPAREN, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("five".to_string()), Position::default()),
+            Token::new(TokenType::COMMA, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("ten".to_string()), Position::default()),
+            Token::new(TokenType::RPAREN, None, Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
+            Token::new(TokenType::EOF, None, Position::default()),
         ];
 
         for expected in expected_tokens {
             let tok = lexer.next_token();
-            assert_eq!(tok, expected);
+            assert_token_eq(&tok, &expected);
         }
     }
 
@@ -454,115 +420,115 @@ mod tests {
 
         #[rustfmt::skip]
         let expected_tokens = vec![
-            Token { token_type: TokenType::LET, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("five".to_string()) },
-            Token { token_type: TokenType::ASSIGN, literal: None },
-            Token { token_type: TokenType::INT, literal: Some("5".to_string()) },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
+            Token::new(TokenType::LET, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("five".to_string()), Position::default()),
+            Token::new(TokenType::ASSIGN, None, Position::default()),
+            Token::new(TokenType::INT, Some("5".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
 
-            Token { token_type: TokenType::LET, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("ten".to_string()) },
-            Token { token_type: TokenType::ASSIGN, literal: None },
-            Token { token_type: TokenType::INT, literal: Some("10".to_string()) },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
+            Token::new(TokenType::LET, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("ten".to_string()), Position::default()),
+            Token::new(TokenType::ASSIGN, None, Position::default()),
+            Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
 
-            Token { token_type: TokenType::LET, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("add".to_string()) },
-            Token { token_type: TokenType::ASSIGN, literal: None },
-            Token { token_type: TokenType::FUNCTION, literal: None },
-            Token { token_type: TokenType::LPAREN, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("x".to_string()) },
-            Token { token_type: TokenType::COMMA, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("y".to_string()) },
-            Token { token_type: TokenType::RPAREN, literal: None },
-            Token { token_type: TokenType::LBRACE, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("x".to_string()) },
-            Token { token_type: TokenType::PLUS, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("y".to_string()) },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
-            Token { token_type: TokenType::RBRACE, literal: None },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
+            Token::new(TokenType::LET, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("add".to_string()), Position::default()),
+            Token::new(TokenType::ASSIGN, None, Position::default()),
+            Token::new(TokenType::FUNCTION, None, Position::default()),
+            Token::new(TokenType::LPAREN, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
+            Token::new(TokenType::COMMA, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("y".to_string()), Position::default()),
+            Token::new(TokenType::RPAREN, None, Position::default()),
+            Token::new(TokenType::LBRACE, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
+            Token::new(TokenType::PLUS, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("y".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
+            Token::new(TokenType::RBRACE, None, Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
 
-            Token { token_type: TokenType::LET, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("result".to_string()) },
-            Token { token_type: TokenType::ASSIGN, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("add".to_string()) },
-            Token { token_type: TokenType::LPAREN, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("five".to_string()) },
-            Token { token_type: TokenType::COMMA, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("ten".to_string()) },
-            Token { token_type: TokenType::RPAREN, literal: None },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
+            Token::new(TokenType::LET, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("result".to_string()), Position::default()),
+            Token::new(TokenType::ASSIGN, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("add".to_string()), Position::default()),
+            Token::new(TokenType::LPAREN, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("five".to_string()), Position::default()),
+            Token::new(TokenType::COMMA, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("ten".to_string()), Position::default()),
+            Token::new(TokenType::RPAREN, None, Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
 
             // NEW SECTION: "!-/*5;"
-            Token { token_type: TokenType::BANG, literal: None },
-            Token { token_type: TokenType::MINUS, literal: None },
-            Token { token_type: TokenType::SLASH, literal: None },
-            Token { token_type: TokenType::ASTERISK, literal: None },
-            Token { token_type: TokenType::INT, literal: Some("5".to_string()) },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
+            Token::new(TokenType::BANG, None, Position::default()),
+            Token::new(TokenType::MINUS, None, Position::default()),
+            Token::new(TokenType::SLASH, None, Position::default()),
+            Token::new(TokenType::ASTERISK, None, Position::default()),
+            Token::new(TokenType::INT, Some("5".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
 
             // NEW SECTION: "5 < 10 > 5;"
-            Token { token_type: TokenType::INT, literal: Some("5".to_string()) },
-            Token { token_type: TokenType::LT, literal: None },
-            Token { token_type: TokenType::INT, literal: Some("10".to_string()) },
-            Token { token_type: TokenType::GT, literal: None },
-            Token { token_type: TokenType::INT, literal: Some("5".to_string()) },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
+            Token::new(TokenType::INT, Some("5".to_string()), Position::default()),
+            Token::new(TokenType::LT, None, Position::default()),
+            Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
+            Token::new(TokenType::GT, None, Position::default()),
+            Token::new(TokenType::INT, Some("5".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
 
             // NEW SECTION: "if (5 < 10) { return true; } else { return false; }"
-            Token { token_type: TokenType::IF, literal: None },
-            Token { token_type: TokenType::LPAREN, literal: None },
-            Token { token_type: TokenType::INT, literal: Some("5".to_string()) },
-            Token { token_type: TokenType::LT, literal: None },
-            Token { token_type: TokenType::INT, literal: Some("10".to_string()) },
-            Token { token_type: TokenType::RPAREN, literal: None },
-            Token { token_type: TokenType::LBRACE, literal: None },
-            Token { token_type: TokenType::RETURN, literal: None },
-            Token { token_type: TokenType::TRUE, literal: None },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
-            Token { token_type: TokenType::RBRACE, literal: None },
-            Token { token_type: TokenType::ELSE, literal: None },
-            Token { token_type: TokenType::LBRACE, literal: None },
-            Token { token_type: TokenType::RETURN, literal: None },
-            Token { token_type: TokenType::FALSE, literal: None },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
-            Token { token_type: TokenType::RBRACE, literal: None },
+            Token::new(TokenType::IF, None, Position::default()),
+            Token::new(TokenType::LPAREN, None, Position::default()),
+            Token::new(TokenType::INT, Some("5".to_string()), Position::default()),
+            Token::new(TokenType::LT, None, Position::default()),
+            Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
+            Token::new(TokenType::RPAREN, None, Position::default()),
+            Token::new(TokenType::LBRACE, None, Position::default()),
+            Token::new(TokenType::RETURN, None, Position::default()),
+            Token::new(TokenType::TRUE, None, Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
+            Token::new(TokenType::RBRACE, None, Position::default()),
+            Token::new(TokenType::ELSE, None, Position::default()),
+            Token::new(TokenType::LBRACE, None, Position::default()),
+            Token::new(TokenType::RETURN, None, Position::default()),
+            Token::new(TokenType::FALSE, None, Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
+            Token::new(TokenType::RBRACE, None, Position::default()),
 
             // NEW SECTION: "while (x < 10) { x = x + 1; }"
-            Token { token_type: TokenType::WHILE, literal: None },
-            Token { token_type: TokenType::LPAREN, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("x".to_string()) },
-            Token { token_type: TokenType::LT, literal: None },
-            Token { token_type: TokenType::INT, literal: Some("10".to_string()) },
-            Token { token_type: TokenType::RPAREN, literal: None },
-            Token { token_type: TokenType::LBRACE, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("x".to_string()) },
-            Token { token_type: TokenType::ASSIGN, literal: None },
-            Token { token_type: TokenType::IDENT, literal: Some("x".to_string()) },
-            Token { token_type: TokenType::PLUS, literal: None },
-            Token { token_type: TokenType::INT, literal: Some("1".to_string()) },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
-            Token { token_type: TokenType::RBRACE, literal: None },
+            Token::new(TokenType::WHILE, None, Position::default()),
+            Token::new(TokenType::LPAREN, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
+            Token::new(TokenType::LT, None, Position::default()),
+            Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
+            Token::new(TokenType::RPAREN, None, Position::default()),
+            Token::new(TokenType::LBRACE, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
+            Token::new(TokenType::ASSIGN, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("x".to_string()), Position::default()),
+            Token::new(TokenType::PLUS, None, Position::default()),
+            Token::new(TokenType::INT, Some("1".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
+            Token::new(TokenType::RBRACE, None, Position::default()),
 
             // NEW SECTION: "10 == 10;"
-            Token { token_type: TokenType::INT, literal: Some("10".to_string()) },
-            Token { token_type: TokenType::EQ, literal: None },
-            Token { token_type: TokenType::INT, literal: Some("10".to_string()) },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
+            Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
+            Token::new(TokenType::EQ, None, Position::default()),
+            Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
 
             // NEW SECTION: "10 != 9;"
-            Token { token_type: TokenType::INT, literal: Some("10".to_string()) },
-            Token { token_type: TokenType::NOT_EQ, literal: None },
-            Token { token_type: TokenType::INT, literal: Some("9".to_string()) },
-            Token { token_type: TokenType::SEMICOLON, literal: None },
+            Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
+            Token::new(TokenType::NOT_EQ, None, Position::default()),
+            Token::new(TokenType::INT, Some("9".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
 
-            Token { token_type: TokenType::EOF, literal: None },
+            Token::new(TokenType::EOF, None, Position::default()),
         ];
 
         for expected in expected_tokens {
             let tok = lexer.next_token();
-            assert_eq!(tok, expected);
+            assert_token_eq(&tok, &expected);
         }
     }
 
@@ -572,47 +538,20 @@ mod tests {
         let mut lexer = Lexer::new(input);
 
         let expected_tokens = vec![
-            Token {
-                token_type: TokenType::WHILE,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::LPAREN,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::TRUE,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::RPAREN,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::LBRACE,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::BREAK,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::SEMICOLON,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::RBRACE,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::EOF,
-                literal: None,
-            },
+            Token::new(TokenType::WHILE, None, Position::default()),
+            Token::new(TokenType::LPAREN, None, Position::default()),
+            Token::new(TokenType::TRUE, None, Position::default()),
+            Token::new(TokenType::RPAREN, None, Position::default()),
+            Token::new(TokenType::LBRACE, None, Position::default()),
+            Token::new(TokenType::BREAK, None, Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
+            Token::new(TokenType::RBRACE, None, Position::default()),
+            Token::new(TokenType::EOF, None, Position::default()),
         ];
 
         for expected in expected_tokens {
             let tok = lexer.next_token();
-            assert_eq!(tok, expected);
+            assert_token_eq(&tok, &expected);
         }
     }
 
@@ -621,32 +560,18 @@ mod tests {
         let input = String::from("@ # $ ~");
         let mut lexer = Lexer::new(input);
 
+        #[rustfmt::skip]
         let expected_tokens = vec![
-            Token {
-                token_type: TokenType::ILLEGAL,
-                literal: Some("@".to_string()),
-            },
-            Token {
-                token_type: TokenType::ILLEGAL,
-                literal: Some("#".to_string()),
-            },
-            Token {
-                token_type: TokenType::ILLEGAL,
-                literal: Some("$".to_string()),
-            },
-            Token {
-                token_type: TokenType::ILLEGAL,
-                literal: Some("~".to_string()),
-            },
-            Token {
-                token_type: TokenType::EOF,
-                literal: None,
-            },
+            Token::new( TokenType::ILLEGAL, Some("@".to_string()), Position::default(),),
+            Token::new( TokenType::ILLEGAL, Some("#".to_string()), Position::default(),),
+            Token::new( TokenType::ILLEGAL, Some("$".to_string()), Position::default(),),
+            Token::new( TokenType::ILLEGAL, Some("~".to_string()), Position::default(),),
+            Token::new(TokenType::EOF, None, Position::default()),
         ];
 
         for expected in expected_tokens {
             let tok = lexer.next_token();
-            assert_eq!(tok, expected);
+            assert_token_eq(&tok, &expected);
         }
 
         assert!(lexer.has_errors());
@@ -690,64 +615,26 @@ mod tests {
         let input = String::from("let café = 10;\nlet 变量 = 20;\n🦀;");
         let mut lexer = Lexer::new(input);
 
+        #[rustfmt::skip]
         let expected_tokens = vec![
-            Token {
-                token_type: TokenType::LET,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::IDENT,
-                literal: Some("café".to_string()),
-            },
-            Token {
-                token_type: TokenType::ASSIGN,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::INT,
-                literal: Some("10".to_string()),
-            },
-            Token {
-                token_type: TokenType::SEMICOLON,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::LET,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::IDENT,
-                literal: Some("变量".to_string()),
-            },
-            Token {
-                token_type: TokenType::ASSIGN,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::INT,
-                literal: Some("20".to_string()),
-            },
-            Token {
-                token_type: TokenType::SEMICOLON,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::ILLEGAL,
-                literal: Some("🦀".to_string()),
-            },
-            Token {
-                token_type: TokenType::SEMICOLON,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::EOF,
-                literal: None,
-            },
+            Token::new(TokenType::LET, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("café".to_string()), Position::default()),
+            Token::new(TokenType::ASSIGN, None, Position::default()),
+            Token::new(TokenType::INT, Some("10".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
+            Token::new(TokenType::LET, None, Position::default()),
+            Token::new(TokenType::IDENT, Some("变量".to_string()), Position::default()),
+            Token::new(TokenType::ASSIGN, None, Position::default()),
+            Token::new(TokenType::INT, Some("20".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
+            Token::new(TokenType::ILLEGAL, Some("🦀".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
+            Token::new(TokenType::EOF, None, Position::default()),
         ];
 
         for expected in expected_tokens {
             let tok = lexer.next_token();
-            assert_eq!(tok, expected);
+            assert_token_eq(&tok, &expected);
         }
 
         assert_eq!(lexer.errors().len(), 1);
@@ -766,32 +653,18 @@ mod tests {
         let input = String::from("123abc 456_def 789;");
         let mut lexer = Lexer::new(input);
 
+        #[rustfmt::skip]
         let expected_tokens = vec![
-            Token {
-                token_type: TokenType::ILLEGAL,
-                literal: Some("123abc".to_string()),
-            },
-            Token {
-                token_type: TokenType::ILLEGAL,
-                literal: Some("456_def".to_string()),
-            },
-            Token {
-                token_type: TokenType::INT,
-                literal: Some("789".to_string()),
-            },
-            Token {
-                token_type: TokenType::SEMICOLON,
-                literal: None,
-            },
-            Token {
-                token_type: TokenType::EOF,
-                literal: None,
-            },
+            Token::new(TokenType::ILLEGAL, Some("123abc".to_string()), Position::default()),
+            Token::new(TokenType::ILLEGAL, Some("456_def".to_string()), Position::default()),
+            Token::new(TokenType::INT, Some("789".to_string()), Position::default()),
+            Token::new(TokenType::SEMICOLON, None, Position::default()),
+            Token::new(TokenType::EOF, None, Position::default()),
         ];
 
         for expected in expected_tokens {
             let tok = lexer.next_token();
-            assert_eq!(tok, expected);
+            assert_token_eq(&tok, &expected);
         }
 
         assert_eq!(lexer.errors().len(), 2);

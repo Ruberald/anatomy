@@ -1,0 +1,18 @@
+let = 5;
+let x = 10;
+
+let x 10;
+let y = 20;
+
+if (true {
+    let x = 10;
+}
+
+let x = ;
+let y = 20;
+
+fn( {
+
+let x = 10;
+@
+let y = 20;
