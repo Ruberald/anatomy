@@ -8,4 +8,4 @@ let fibonacci = fn(n) {
     }
 };
 
-fibonacci(30);
+fibonacci(40);

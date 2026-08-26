@@ -33,26 +33,25 @@ impl VM {
         }
     }
 
-    fn decode_opcode(&mut self) -> Opcode {
-        let frame = self.frames.last_mut().unwrap();
-        let opcode = Opcode::from(self.program[frame.pc]);
-        frame.pc += 1;
-        // println!("{:?}", opcode);
+    #[inline(always)]
+    fn decode_opcode(program: &[u8], pc: &mut usize) -> Opcode {
+        let opcode = Opcode::from(program[*pc]);
+        *pc += 1;
         opcode
     }
 
-    fn next_8_bits(&mut self) -> u8 {
-        let frame = self.frames.last_mut().unwrap();
-        let result = self.program[frame.pc];
-        frame.pc += 1;
-        result
+    #[inline(always)]
+    fn next_8_bits(program: &[u8], pc: &mut usize) -> u8 {
+        let value = program[*pc];
+        *pc += 1;
+        value
     }
 
-    fn next_16_bits(&mut self) -> u16 {
-        let frame = self.frames.last_mut().unwrap();
-        let result = ((self.program[frame.pc] as u16) << 8) | self.program[frame.pc + 1] as u16;
-        frame.pc += 2;
-        result
+    #[inline(always)]
+    fn next_16_bits(program: &[u8], pc: &mut usize) -> u16 {
+        let value = u16::from_be_bytes([program[*pc], program[*pc + 1]]);
+        *pc += 2;
+        value
     }
 
     /// Loops as long as instructions can be executed.
@@ -69,243 +68,254 @@ impl VM {
     }
 
     fn execute_instruction(&mut self) -> bool {
-        if self.frames.last().unwrap().pc >= self.program.len() {
+        let frame_idx = self.frames.len() - 1;
+        let mut pc = self.frames[frame_idx].pc;
+
+        if pc >= self.program.len() {
             return true;
         }
 
-        match self.decode_opcode() {
+        let program = &self.program;
+
+        let opcode = Self::decode_opcode(program, &mut pc);
+
+        match opcode {
             Opcode::LOAD => {
-                let register = self.next_8_bits() as usize;
-                let index = self.next_16_bits() as usize;
+                let register = Self::next_8_bits(program, &mut pc) as usize;
+                let index = Self::next_16_bits(program, &mut pc) as usize;
                 let number = self.constant_pool[index];
                 log::debug!("Loading {number} into register {register}");
-                let frame = self.frames.last_mut().unwrap();
-                frame.registers[register] = number;
+                let registers = &mut self.frames[frame_idx].registers;
+                registers[register] = number;
             }
 
             Opcode::LOAD_GLOBAL => {
-                let register = self.next_8_bits() as usize;
-                let index = self.next_16_bits() as usize;
+                let register = Self::next_8_bits(program, &mut pc) as usize;
+                let index = Self::next_16_bits(program, &mut pc) as usize;
                 let number = self.constant_pool[index];
                 log::debug!("Loading {number} into global register {register}");
                 self.global_registers[register] = number;
             }
 
             Opcode::MOV => {
-                let src = self.next_8_bits() as usize;
-                let dest = self.next_8_bits() as usize;
+                let src = Self::next_8_bits(program, &mut pc) as usize;
+                let dest = Self::next_8_bits(program, &mut pc) as usize;
 
-                let frame = self.frames.last_mut().unwrap();
-                frame.registers[dest] = frame.registers[src];
+                let registers = &mut self.frames[frame_idx].registers;
+                registers[dest] = registers[src];
             }
 
             Opcode::HLT => {
                 log::debug!("HLT encountered");
+                self.frames[frame_idx].pc = pc;
                 return true;
             }
 
             Opcode::ADD => {
-                let r1 = self.next_8_bits() as usize;
-                let r2 = self.next_8_bits() as usize;
-                let dest = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
-                frame.registers[dest] = frame.registers[r1] + frame.registers[r2];
+                let r1 = Self::next_8_bits(program, &mut pc) as usize;
+                let r2 = Self::next_8_bits(program, &mut pc) as usize;
+                let dest = Self::next_8_bits(program, &mut pc) as usize;
+                let registers = &mut self.frames[frame_idx].registers;
+                registers[dest] = registers[r1] + registers[r2];
             }
 
             Opcode::SUB => {
-                let r1 = self.next_8_bits() as usize;
-                let r2 = self.next_8_bits() as usize;
-                let dest = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
-                frame.registers[dest] = frame.registers[r1] - frame.registers[r2];
+                let r1 = Self::next_8_bits(program, &mut pc) as usize;
+                let r2 = Self::next_8_bits(program, &mut pc) as usize;
+                let dest = Self::next_8_bits(program, &mut pc) as usize;
+                let registers = &mut self.frames[frame_idx].registers;
+                registers[dest] = registers[r1] - registers[r2];
             }
 
             Opcode::MUL => {
-                let r1 = self.next_8_bits() as usize;
-                let r2 = self.next_8_bits() as usize;
-                let dest = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
-                frame.registers[dest] = frame.registers[r1] * frame.registers[r2];
+                let r1 = Self::next_8_bits(program, &mut pc) as usize;
+                let r2 = Self::next_8_bits(program, &mut pc) as usize;
+                let dest = Self::next_8_bits(program, &mut pc) as usize;
+                let registers = &mut self.frames[frame_idx].registers;
+                registers[dest] = registers[r1] * registers[r2];
             }
 
             Opcode::DIV => {
-                let r1 = self.next_8_bits() as usize;
-                let r2 = self.next_8_bits() as usize;
-                let dest = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
-                frame.registers[dest] = frame.registers[r1] / frame.registers[r2];
-                self.remainder = (frame.registers[r1] % frame.registers[r2]) as u32;
+                let r1 = Self::next_8_bits(program, &mut pc) as usize;
+                let r2 = Self::next_8_bits(program, &mut pc) as usize;
+                let dest = Self::next_8_bits(program, &mut pc) as usize;
+                let registers = &mut self.frames[frame_idx].registers;
+                registers[dest] = registers[r1] / registers[r2];
+                self.remainder = (registers[r1] % registers[r2]) as u32;
             }
 
             Opcode::MOD => {
-                let r1 = self.next_8_bits() as usize;
-                let r2 = self.next_8_bits() as usize;
-                let dest = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
-                frame.registers[dest] = frame.registers[r1] % frame.registers[r2];
+                let r1 = Self::next_8_bits(program, &mut pc) as usize;
+                let r2 = Self::next_8_bits(program, &mut pc) as usize;
+                let dest = Self::next_8_bits(program, &mut pc) as usize;
+                let registers = &mut self.frames[frame_idx].registers;
+                registers[dest] = registers[r1] % registers[r2];
             }
 
             Opcode::JMP => {
-                let reg_idx = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
-                frame.pc = frame.registers[reg_idx] as usize;
+                let reg_idx = Self::next_8_bits(program, &mut pc) as usize;
+                let registers = &mut self.frames[frame_idx].registers;
+                pc = registers[reg_idx] as usize;
             }
 
             Opcode::JMPF => {
-                let reg_idx = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
-                frame.pc += frame.registers[reg_idx] as usize;
+                let reg_idx = Self::next_8_bits(program, &mut pc) as usize;
+                let registers = &mut self.frames[frame_idx].registers;
+                pc += registers[reg_idx] as usize;
             }
 
             Opcode::JMPB => {
-                let reg_idx = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
-                frame.pc -= frame.registers[reg_idx] as usize;
+                let reg_idx = Self::next_8_bits(program, &mut pc) as usize;
+                let registers = &mut self.frames[frame_idx].registers;
+                pc -= registers[reg_idx] as usize;
             }
 
             Opcode::EQ => {
-                let r1 = self.next_8_bits() as usize;
-                let r2 = self.next_8_bits() as usize;
-                let dest = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
-                let op1 = frame.registers[r1];
-                let op2 = frame.registers[r2];
+                let r1 = Self::next_8_bits(program, &mut pc) as usize;
+                let r2 = Self::next_8_bits(program, &mut pc) as usize;
+                let dest = Self::next_8_bits(program, &mut pc) as usize;
+                let registers = &mut self.frames[frame_idx].registers;
+                let op1 = registers[r1];
+                let op2 = registers[r2];
 
                 self.equal_flag = op1 == op2;
-                frame.registers[dest] = if self.equal_flag { 1 } else { 0 };
+                registers[dest] = if self.equal_flag { 1 } else { 0 };
             }
 
             Opcode::NEQ => {
-                let r1 = self.next_8_bits() as usize;
-                let r2 = self.next_8_bits() as usize;
-                let dest = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
-                let op1 = frame.registers[r1];
-                let op2 = frame.registers[r2];
+                let r1 = Self::next_8_bits(program, &mut pc) as usize;
+                let r2 = Self::next_8_bits(program, &mut pc) as usize;
+                let dest = Self::next_8_bits(program, &mut pc) as usize;
+                let registers = &mut self.frames[frame_idx].registers;
+                let op1 = registers[r1];
+                let op2 = registers[r2];
 
                 self.equal_flag = op1 != op2;
-                frame.registers[dest] = if self.equal_flag { 1 } else { 0 };
+                registers[dest] = if self.equal_flag { 1 } else { 0 };
             }
 
             Opcode::GT => {
-                let r1 = self.next_8_bits() as usize;
-                let r2 = self.next_8_bits() as usize;
-                let dest = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
-                let op1 = frame.registers[r1];
-                let op2 = frame.registers[r2];
+                let r1 = Self::next_8_bits(program, &mut pc) as usize;
+                let r2 = Self::next_8_bits(program, &mut pc) as usize;
+                let dest = Self::next_8_bits(program, &mut pc) as usize;
+                let registers = &mut self.frames[frame_idx].registers;
+                let op1 = registers[r1];
+                let op2 = registers[r2];
 
                 self.equal_flag = op1 > op2;
-                frame.registers[dest] = if self.equal_flag { 1 } else { 0 };
+                registers[dest] = if self.equal_flag { 1 } else { 0 };
             }
 
             Opcode::GTQ => {
-                let r1 = self.next_8_bits() as usize;
-                let r2 = self.next_8_bits() as usize;
-                let dest = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
-                let op1 = frame.registers[r1];
-                let op2 = frame.registers[r2];
+                let r1 = Self::next_8_bits(program, &mut pc) as usize;
+                let r2 = Self::next_8_bits(program, &mut pc) as usize;
+                let dest = Self::next_8_bits(program, &mut pc) as usize;
+                let registers = &mut self.frames[frame_idx].registers;
+                let op1 = registers[r1];
+                let op2 = registers[r2];
 
                 self.equal_flag = op1 >= op2;
-                frame.registers[dest] = if self.equal_flag { 1 } else { 0 };
+                registers[dest] = if self.equal_flag { 1 } else { 0 };
             }
 
             Opcode::LT => {
-                let r1 = self.next_8_bits() as usize;
-                let r2 = self.next_8_bits() as usize;
-                let dest = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
-                let op1 = frame.registers[r1];
-                let op2 = frame.registers[r2];
+                let r1 = Self::next_8_bits(program, &mut pc) as usize;
+                let r2 = Self::next_8_bits(program, &mut pc) as usize;
+                let dest = Self::next_8_bits(program, &mut pc) as usize;
+                let registers = &mut self.frames[frame_idx].registers;
+                let op1 = registers[r1];
+                let op2 = registers[r2];
 
                 self.equal_flag = op1 < op2;
-                frame.registers[dest] = if self.equal_flag { 1 } else { 0 };
+                registers[dest] = if self.equal_flag { 1 } else { 0 };
             }
 
             Opcode::LTQ => {
-                let r1 = self.next_8_bits() as usize;
-                let r2 = self.next_8_bits() as usize;
-                let dest = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
-                let op1 = frame.registers[r1];
-                let op2 = frame.registers[r2];
+                let r1 = Self::next_8_bits(program, &mut pc) as usize;
+                let r2 = Self::next_8_bits(program, &mut pc) as usize;
+                let dest = Self::next_8_bits(program, &mut pc) as usize;
+                let registers = &mut self.frames[frame_idx].registers;
+                let op1 = registers[r1];
+                let op2 = registers[r2];
 
                 self.equal_flag = op1 <= op2;
-                frame.registers[dest] = if self.equal_flag { 1 } else { 0 };
+                registers[dest] = if self.equal_flag { 1 } else { 0 };
             }
 
             Opcode::JEQ => {
-                let reg_idx = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
+                let reg_idx = Self::next_8_bits(program, &mut pc) as usize;
+                let frame = &mut self.frames[frame_idx];
                 let target = frame.registers[reg_idx] as usize;
                 if self.equal_flag {
-                    frame.pc = target;
+                    pc = target;
                 }
             }
 
             Opcode::JNEQ => {
-                let reg_idx = self.next_8_bits() as usize;
-                let frame = self.frames.last_mut().unwrap();
+                let reg_idx = Self::next_8_bits(program, &mut pc) as usize;
+                let frame = &mut self.frames[frame_idx];
                 let target = frame.registers[reg_idx] as usize;
                 if !self.equal_flag {
-                    frame.pc = target;
+                    pc = target;
                 }
             }
 
             Opcode::CALL => {
-                let reg_idx = self.next_8_bits() as usize;
-                let arg_count = self.next_8_bits() as usize;
-
-                let mut arg_registers = Vec::with_capacity(arg_count);
-
-                for _ in 0..arg_count {
-                    let arg_reg = self.next_8_bits() as usize;
-                    arg_registers.push(arg_reg);
-                }
-
-                let return_register = self.next_8_bits() as usize;
-
-                let frame = self.frames.last_mut().unwrap();
+                let reg_idx = Self::next_8_bits(program, &mut pc) as usize;
+                let arg_count = Self::next_8_bits(program, &mut pc) as usize;
 
                 let target = self.global_registers[reg_idx] as usize;
-                let return_pc = frame.pc;
 
-                let mut registers = [0; 32];
+                let caller_registers = self.frames.last().unwrap().registers;
 
-                // first register (R0) is reserved for the return value
-                for (i, &arg_reg) in arg_registers.iter().enumerate() {
-                    registers[i + 1] = frame.registers[arg_reg];
+                let mut registers = [0i64; 32];
+
+                for i in 0..arg_count {
+                    let arg_reg = Self::next_8_bits(program, &mut pc) as usize;
+
+                    registers[i + 1] = caller_registers[arg_reg];
                 }
 
-                let new_frame = CallFrame {
+                let return_register = Self::next_8_bits(program, &mut pc) as usize;
+
+                let return_pc = pc;
+
+                self.frames.last_mut().unwrap().pc = return_pc;
+
+                self.frames.push(CallFrame {
                     pc: target,
                     registers,
                     return_pc: Some(return_pc),
                     return_register: Some(return_register),
-                };
+                });
 
-                self.frames.push(new_frame);
+                return false;
             }
 
             Opcode::RET => {
                 let frame = self.frames.pop().unwrap();
+
                 if let Some(return_pc) = frame.return_pc {
                     let return_register = frame.return_register.unwrap();
                     let return_value = frame.registers[0];
+
                     let caller_frame = self.frames.last_mut().unwrap();
                     caller_frame.pc = return_pc;
                     caller_frame.registers[return_register] = return_value;
+
+                    return false;
                 } else {
-                    // If there's no return_pc, it means we're returning from the main frame, so we can just halt the VM.
                     return true;
                 }
             }
 
             Opcode::IGL => {
+                self.frames[frame_idx].pc = pc;
                 return true;
             }
         }
+
+        self.frames[frame_idx].pc = pc;
 
         false
     }

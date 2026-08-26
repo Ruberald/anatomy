@@ -2,7 +2,7 @@ let a = 0;
 let b = 1;
 let i = 0;
 
-while (i < 30) {
+while (i < 50) {
     let temp = a + b;
     a = b;
     b = temp;
